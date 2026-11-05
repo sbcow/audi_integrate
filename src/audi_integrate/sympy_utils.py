@@ -13,19 +13,21 @@ def generate_time_derivatives_recursive(f, variables, t, max_order):
     assert len(f) == len(variables)
 
     # Initialize derivatives dictionary
-    derivatives = np.empty((len(variables), max_order+1), dtype=object)
-    lambdified_derivatives = np.empty((len(variables), max_order+1), dtype=object)
+    # derivatives = np.empty((len(variables), max_order+1), dtype=object)
+    # lambdified_derivatives = np.empty((len(variables), max_order+1), dtype=object)
+    derivatives = {}
+    lambdified_derivatives = {}
 
     # Fill in 0th and 1st order derivatives
     for it, var in enumerate(variables):
-        derivatives[it, 0] = var
-        lambdified_derivatives[it, 0] = sp.lambdify(
+        derivatives[0, var.name] = var
+        lambdified_derivatives[0, var.name] = sp.lambdify(
             tuple(variables),  # Inputs: x(t), y(t)
             var,   # Output: derivative expression
             modules='numpy'    # Use NumPy for numerical evaluation
         )
-        derivatives[it, 1] = f[it]
-        lambdified_derivatives[it, 1] = sp.lambdify(
+        derivatives[1, var.name] = f[it]
+        lambdified_derivatives[1, var.name] = sp.lambdify(
             tuple(variables),  # Inputs: x(t), y(t)
             f[it],   # Output: derivative expression
             modules='numpy'    # Use NumPy for numerical evaluation
@@ -35,7 +37,7 @@ def generate_time_derivatives_recursive(f, variables, t, max_order):
     for order in range(2, max_order + 1):
         for it, var in enumerate(variables):
             # Get the previous derivative
-            prev_derivative = derivatives[it, order - 1]
+            prev_derivative = derivatives[order - 1, var.name]
             # Compute the next derivative
             next_derivative = sp.diff(prev_derivative, t)
             # Substitute all previously computed derivatives
@@ -43,10 +45,10 @@ def generate_time_derivatives_recursive(f, variables, t, max_order):
                 for jt, v in enumerate(variables):
                     # Replace Derivative(v, t, prev_order) with its explicit form
                     next_derivative = next_derivative.subs(
-                        sp.Derivative(v, t, prev_order), derivatives[jt, prev_order]
+                        sp.Derivative(v, t, prev_order), derivatives[prev_order, v.name]
                     )
-            derivatives[it, order] = next_derivative
-            lambdified_derivatives[it, order] = sp.lambdify(
+            derivatives[order, var.name] = next_derivative
+            lambdified_derivatives[order, var.name] = sp.lambdify(
                 tuple(variables),  # Inputs: x(t), y(t)
                 next_derivative,   # Output: derivative expression
                 modules='numpy'    # Use NumPy for numerical evaluation

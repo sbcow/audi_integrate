@@ -1,6 +1,6 @@
 from pyaudi import int_d
 """
-This file tests the propagate_validated function with interval arithmetic only
+This file tests the propagate_validated_step function with interval arithmetic only
 """
 
 x10 = int_d(0.975, 1.025)

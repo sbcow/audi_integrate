@@ -76,7 +76,7 @@ intd_d[time_history[0]] = (intd_x1, intd_x2)
 for it in range(len(time_history) - 1):
     t_i = time_history[it]
     t_ip1 = time_history[it + 1]
-    intd_x1p1, intd_x2p1 = propagate_validated(
+    intd_x1p1, intd_x2p1 = propagate_validated_step(
         intd_x1, intd_x2, t_i, t_ip1, lambdified_derivatives, n_it=5, eps=0.01, order=order
     )
     intd_d[time_history[it + 1]] = (intd_x1p1, intd_x2p1)
