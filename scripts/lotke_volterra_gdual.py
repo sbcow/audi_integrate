@@ -46,13 +46,6 @@ _, lambdified_derivatives = generate_time_derivatives_recursive(f, [x1, x2], t, 
 ## Do Taylor integration step ##
 ################################
 
-def int_d_to_pyint(i):
-    return iv.mpf([i.lower, i.upper])
-
-
-def pyint_to_int_d(i):
-    return int_d(i.a, i.b)
-
 step_size = 0.01
 t_initial = 0
 # t_final = 5.45
@@ -91,7 +84,7 @@ for it in range(len(time_history) - 1):
     gd_x1 = gd_x1p1
     gd_x2 = gd_x2p1
 
-plot = False
+plot = True
 if plot:
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
     ax.plot(y_num_viz.t, y_num_viz.y[1,:], label='ho', c='k')

@@ -18,37 +18,6 @@ from audi_integrate import *
 ##################################
 
 
-def rk4_t(f, t0, y0, th):
-    t = th
-    timesteps = [(th[i + 1] - th[i]).item() for i in range(len(th) - 1)]
-    y = np.array([[type(y0[0])] * np.size(y0)] * (len(t)))
-    y[0] = y0
-    for n in range(len(t) - 1):
-        # start_time = time.time()
-        h = timesteps[n]
-        xi1 = y[n]
-        f1 = f(t[n], xi1)
-        xi2 = y[n] + (h / 2.0) * f1
-        f2 = f(t[n + 1], xi2)
-        xi3 = y[n] + (h / 2.0) * f2
-        f3 = f(t[n + 1], xi3)
-        xi4 = y[n] + h * f3
-        f4 = f(t[n + 1], xi4)
-        y[n + 1] = y[n] + (h / 6.0) * (f1 + 2 * f2 + 2 * f3 + f4)
-    return y
-
-def euler(f, t0, y0, th):
-    t = th
-    timesteps = [(th[i + 1] - th[i]).item() for i in range(len(th) - 1)]
-    y = np.array([[type(y0[0])] * np.size(y0)] * (len(t)))
-    y[0] = y0
-    for n in range(len(t) - 1):
-        h = timesteps[n]
-        y[n+1] = y[n] + h * f(t[n], y[n])
-    return y
-
-
-
 def eom_volterra(t, y):
     return np.array([2 * y[0] * (1 - y[1]), -1 * y[1] * (1 - y[0])])
 
@@ -76,23 +45,17 @@ dx2dt = -x2 * (1 - x1)
 
 f = [dx1dt, dx2dt]
 order = 2
-_, lambdified_derivatives = generate_time_derivatives_recursive(f, [x1, x2], t, order+1) # order+1 so we can take the Lagrange remainder
+_, lambdified_derivatives = generate_time_derivatives_recursive(
+    f, [x1, x2], t, order + 1
+)  # order+1 so we can take the Lagrange remainder
 
 ################################
 ## Do Taylor integration step ##
 ################################
 
-def int_d_to_pyint(i):
-    return iv.mpf([i.lower, i.upper])
-
-
-def pyint_to_int_d(i):
-    return int_d(i.a, i.b)
-
 step_size = 0.01
 t_initial = 0
-# t_final = 5.45
-t_final = 0.25
+t_final = 0.10  # one revolution being 5.45
 
 exp_point_x1 = {"x1": ic[0]}
 exp_point_x2 = {"x2": ic[1]}
@@ -105,12 +68,14 @@ gd_x2 = gdual(exp_point_x2["x2"], "x2", order)
 T_x1 = taylor_model(gd_x1, rem_bound, exp_point_x1, domain_x1)
 T_x2 = taylor_model(gd_x2, rem_bound, exp_point_x2, domain_x2)
 
-time_history = np.linspace(t_initial, t_final, int((t_final - t_initial) / step_size) + 1)
+# time_history = np.linspace(t_initial, t_final, int((t_final - t_initial) / step_size) + 1)
+n_steps = 30
+y_num_viz_t = np.argwhere(y_num_viz.t > t_final)[0][0]
+time_history = [y_num_viz.t[y_num_viz_t // (n_steps-1) * i] for i in range(n_steps-1)]
+time_history = np.array(time_history)
 
 # We call the numerical integrator, this time it will compute on Taylor models
-y_tm = euler(eom_volterra, initial_time, [T_x1, T_x2], time_history)
-# y_tm = rk4_t(eom_volterra, initial_time, [T_x1, T_x2], time_history)
-
+y_tm = rk4_t(eom_volterra, initial_time, [T_x1, T_x2], time_history)
 
 # Now we loop over time and perform the Taylor integration
 tm_d = {}
@@ -118,21 +83,66 @@ tm_d[time_history[0]] = (T_x1, T_x2)
 for it in range(len(time_history) - 1):
     t_i = time_history[it]
     t_ip1 = time_history[it + 1]
-    T_x1p1, T_x2p1 = propagate_taylor(T_x1, T_x2, t_i, t_ip1, lambdified_derivatives)
+    T_x1p1, T_x2p1 = propagate_tm_validated(
+        T_x1, T_x2, t_i, t_ip1, lambdified_derivatives, n_it=5, eps=0.01
+    )
     tm_d[time_history[it + 1]] = (T_x1p1, T_x2p1)
 
     T_x1 = T_x1p1
     T_x2 = T_x2p1
 
 plot = True
+
+n_indices = 3
+th_indices = [(len(time_history) // (n_indices-1)) * i for i in range(n_indices-1)]
+# th_indices.append(y_num_viz_t)
+# th_indices.append(-1)
+
 if plot:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 10))
-    for it in range(len(time_history) - 1):
+    fig, ax = plt.subplots(1, 1, figsize=(10, 10))
+    # for it in range(len(time_history) - 1):
+    for it in th_indices:
         tm_x1, tm_x2 = tm_d[time_history[it]]
-        plot_n_to_2_solution_enclosure(tm_x1, tm_x2, ax=ax1, plot_remainder_bound=False)
-        plot_n_to_2_solution_enclosure(y_tm[it][0], y_tm[it][1], ax=ax2, color='r', plot_remainder_bound=False)
-    ax1.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
-    ax2.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
+        plot_n_to_2_solution_enclosure(tm_x1, tm_x2, ax=ax, plot_remainder_bound=True, color="b")
+        plot_n_to_2_solution_enclosure(
+            y_tm[it][0], y_tm[it][1], ax=ax, color="y", plot_remainder_bound=True
+        )
+    ax.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
+    # ax2.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
+
+
+monte_carlo = True
+if monte_carlo:
+
+    if not plot:
+        fig, ax = plt.subplots(1, 1, figsize=(10, 10))
+
+    # Monte Carlo
+    n_samples_mc = int(1e3)
+
+    seed2 = 2
+    rng2 = np.random.Generator(np.random.MT19937(seed2))
+    ic_mc = copy.deepcopy(ic)
+
+    ic_mc = sample_on_square_boundary(ic_mc, domain_size, n_samples_mc=n_samples_mc, rng=rng2)
+
+    mc_x1 = np.zeros((n_samples_mc, len(th_indices)))
+    mc_x2 = np.zeros((n_samples_mc, len(th_indices)))
+    for j in range(n_samples_mc):
+        print(f"It {j+1}/{n_samples_mc}", end="\r", flush=True)
+        current_ic = list(ic_mc[:, j])
+        # y_num = solve_ivp(
+        #     eom_volterra, (initial_time, final_time), current_ic, method="RK45", rtol=1e-13, atol=1e-13
+        # )
+        y_num = rk4_t(eom_volterra, initial_time, current_ic, time_history)
+
+        # mc_x1[j, :] = y_num.y[0, th_indices]
+        # mc_x2[j, :] = y_num.y[1, th_indices]
+        mc_x1[j, :] = y_num[th_indices, 0]
+        mc_x2[j, :] = y_num[th_indices, 1]
+    ax.scatter(mc_x1, mc_x2, c="r", s=1.0)
+
+if plot or monte_carlo:
     plt.show()
 
     # indices_to_evaluate = [233, 394, 458, 471, 485, 495, 506, 545]

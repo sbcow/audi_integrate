@@ -33,14 +33,6 @@ derivatives, lambdified_derivatives = generate_time_derivatives_recursive(f, [x,
 ################################
 
 
-def int_d_to_pyint(i):
-    return iv.mpf([i.lower, i.upper])
-
-
-def pyint_to_int_d(i):
-    return int_d(i.a, i.b)
-
-
 step_size = 0.02
 t_initial = 0
 t_final = 20 * step_size
@@ -86,13 +78,9 @@ def propagate_tm_validated(T_x0, T_y0, t_i, t_ip1):
 
     # Get k+1th term for remainder bound
     nth_der_tm_x = get_nth_derivative(order + 1, x, T_x0, T_y0)
-    bounds_nth_der_tm_x = int_d_to_pyint(nth_der_tm_x.get_bounds()) + int_d_to_pyint(
-        nth_der_tm_x.rem_bound
-    )
+    bounds_nth_der_tm_x = nth_der_tm_x.get_bounds() + nth_der_tm_x.rem_bound
     nth_der_tm_y = get_nth_derivative(order + 1, y, T_x0, T_y0)
-    bounds_nth_der_tm_y = int_d_to_pyint(nth_der_tm_y.get_bounds()) + int_d_to_pyint(
-        nth_der_tm_y.rem_bound
-    )
+    bounds_nth_der_tm_y = nth_der_tm_y.get_bounds() + nth_der_tm_y.rem_bound
     remainder_time_component_x = (
         1 / math.factorial(order + 1) * bounds_nth_der_tm_x * ss ** (order + 1)
     )
@@ -101,8 +89,8 @@ def propagate_tm_validated(T_x0, T_y0, t_i, t_ip1):
     )
 
     # Add k+1th time rem bound to existing bound
-    T_x.rem_bound = pyint_to_int_d(int_d_to_pyint(T_x.rem_bound) + remainder_time_component_x)
-    T_y.rem_bound = pyint_to_int_d(int_d_to_pyint(T_x.rem_bound) + remainder_time_component_y)
+    T_x.rem_bound = T_x.rem_bound + remainder_time_component_x
+    T_y.rem_bound = T_x.rem_bound + remainder_time_component_y
 
     return T_x, T_y
 

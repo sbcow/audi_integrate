@@ -1,5 +1,6 @@
 from pyaudi import gdual_double as gdual, taylor_model, int_d, generate_combinations
 import numpy as np
+
 # import seaborn as sns
 import matplotlib.colors as col
 import matplotlib.pyplot as plt
@@ -49,9 +50,7 @@ def plot_taylor_model_1d(
         ax = fig.add_subplot(111)
     ax.plot(plotting_points, lower_bound_func_values, c="k", linewidth=0.5)
     ax.plot(plotting_points, upper_bound_func_values, c="k", linewidth=0.5)
-    ax.fill_between(
-        plotting_points, lower_bound_func_values, upper_bound_func_values, color=color
-    )
+    ax.fill_between(plotting_points, lower_bound_func_values, upper_bound_func_values, color=color)
 
     ax.set_xlim([dom.lower - buffer, dom.upper + buffer])
 
@@ -121,12 +120,8 @@ def plot_taylor_model_2d(
         ax.plot_surface(X, Y, lower_bound_func_values, alpha=0.4, color=color)
         ax.plot_surface(X, Y, upper_bound_func_values, alpha=0.4, color=color)
     elif plot_type == "contour":
-        ax.contourf(
-            X, Y, lower_bound_func_values, levels=n_of_points, cmap="gray", alpha=0.5
-        )
-        ax.contourf(
-            X, Y, upper_bound_func_values, levels=n_of_points, cmap="gray", alpha=0.5
-        )
+        ax.contourf(X, Y, lower_bound_func_values, levels=n_of_points, cmap="gray", alpha=0.5)
+        ax.contourf(X, Y, upper_bound_func_values, levels=n_of_points, cmap="gray", alpha=0.5)
     elif plot_type == "wireframe":
         ax.plot_wireframe(X, Y, lower_bound_func_values, color="k", alpha=1.0)
         ax.plot_wireframe(X, Y, upper_bound_func_values, color="k", alpha=1.0)
@@ -160,9 +155,7 @@ def plot_func(ax, func, domain: dict[str, int_d], plot_type="surface", n_of_poin
     if isinstance(domain, dict) and len(domain) == 1:
         return plot_func_1d(ax, func, domain)
     elif isinstance(domain, dict) and len(domain) == 2:
-        return plot_func_2d(
-            ax, func, domain, plot_type=plot_type, n_of_points=n_of_points
-        )
+        return plot_func_2d(ax, func, domain, plot_type=plot_type, n_of_points=n_of_points)
     else:
         raise RuntimeError("Plotting an n-dimensional surface is not implemented.")
 
@@ -200,16 +193,10 @@ def plot_func_2d(ax, func, domain: dict[int_d], plot_type="surface", n_of_points
     Returns:
         The updated axes with the plotted function.
     """
-    x_vals = np.linspace(
-        float(domain["x"].lower), float(domain["x"].upper), n_of_points
-    )
-    y_vals = np.linspace(
-        float(domain["y"].lower), float(domain["y"].upper), n_of_points
-    )
+    x_vals = np.linspace(float(domain["x"].lower), float(domain["x"].upper), n_of_points)
+    y_vals = np.linspace(float(domain["y"].lower), float(domain["y"].upper), n_of_points)
     X, Y = np.meshgrid(x_vals, y_vals)
-    Z = np.array(
-        [[func(x, y) for x, y in zip(row_x, row_y)] for row_x, row_y in zip(X, Y)]
-    )
+    Z = np.array([[func(x, y) for x, y in zip(row_x, row_y)] for row_x, row_y in zip(X, Y)])
 
     if plot_type == "surface":
         ax.plot_surface(X, Y, Z, color="k", alpha=1.0)
@@ -405,9 +392,7 @@ def get_enclosure_line_coords_ndim(
         elif ind == 0:
             const_symb_values[const_symb] = tm.domain[const_symb].lower
         else:
-            raise RuntimeError(
-                f"Invalid entry of {const_minmax_indices}. Only 0 and 1 allowed."
-            )
+            raise RuntimeError(f"Invalid entry of {ind}. Only 0 and 1 allowed.")
 
     # Assign dict of const values to use for evaluation
     evaluate_dict = {
@@ -416,7 +401,11 @@ def get_enclosure_line_coords_ndim(
     }
 
     # Create list of coordinates of variable and evaluate polynomial
-    var_symb_vals = np.linspace(-var_symb_ds / 2, var_symb_ds / 2, resolution)
+    var_symb_vals = np.linspace(
+        var_symb_d.lower - tm.exp_point[symb],
+        var_symb_d.upper - tm.exp_point[symb],
+        resolution,
+    )
     symb_vals = []
     for val in var_symb_vals:
         evaluate_dict["d" + symb] = val
@@ -445,9 +434,7 @@ def get_solution_enclosure_ndim(
         {"d" + tm.tpol.symbol_set[i]: 0.0 for i in range(tm.ndim)}
     )  # Deviation formulation is formulated around x = 0.0
 
-    hypercube_points = generate_combinations(
-        [1 for _ in range(tm.ndim - 1)], cap_sum_indices=False
-    )
+    hypercube_points = generate_combinations([1 for _ in range(tm.ndim - 1)], cap_sum_indices=False)
 
     coords_list = []
     # Loop over all variables as the 'independent' variable'
@@ -485,6 +472,7 @@ def plot_n_to_2_solution_enclosure(
     show_center_point=False,
     plot_remainder_bound=True,
     verbose=False,
+    add_patch=True
 ):
     """
     Plot the solution enclosure between two Taylor models in 2D.
@@ -527,7 +515,7 @@ def plot_n_to_2_solution_enclosure(
     for ls1, ls2 in zip(coords_list1, coords_list2):
 
         # Plot solution enclosure
-        ax.plot(ls1, ls2, color=color, linewidth=0.5)
+        ax.plot(ls1, ls2, c=color, linewidth=0.5)
 
         if plot_remainder_bound:
             dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
@@ -563,15 +551,12 @@ def plot_n_to_2_solution_enclosure(
                     ax.add_patch(rect)
 
                 # Corners of the rectangle
-                x1 = x1 - dx1 / 2
-                x2 = x2 - dx2 / 2
                 corners = [
-                    (x1, x2),
-                    (x1 + dx1, x2),
-                    (x1 + dx1, x2 + dx2),
-                    (x1, x2 + dx2),
+                    (x1 + tm1.rem_bound.lower, x2 + tm2.rem_bound.lower),
+                    (x1 + tm1.rem_bound.upper, x2 + tm2.rem_bound.lower),
+                    (x1 + tm1.rem_bound.upper, x2 + tm2.rem_bound.upper),
+                    (x1 + tm1.rem_bound.lower, x2 + tm2.rem_bound.upper),
                 ]
-
                 # Add the corners to the list of points
                 points.append(corners)
 
@@ -581,7 +566,7 @@ def plot_n_to_2_solution_enclosure(
                     ax.plot(
                         points[j : j + 2, i, 0],
                         points[j : j + 2, i, 1],
-                        color,
+                        c=color,
                         lw=0.5,
                         linestyle="--",
                         alpha=1,
@@ -589,6 +574,11 @@ def plot_n_to_2_solution_enclosure(
 
     if show_center_point:
         ax.scatter(cp1, cp2, color=color)
+
+    if add_patch:
+        x1 = np.concatenate(coords_list1)
+        x2 = np.concatenate(coords_list2)
+        ax.fill(x1, x2, color=color, alpha=0.2)
 
     return ax
 
@@ -699,31 +689,44 @@ def plot_n_to_3_solution_enclosure(
 
             ### Face collection ###
             faces = [
-                (0,1,2,3),  # bottom
-                (4,5,6,7),  # top
-                (0,1,5,4),  # side
-                (1,2,6,5),
-                (2,3,7,6),
-                (3,0,4,7)
+                (0, 1, 2, 3),  # bottom
+                (4, 5, 6, 7),  # top
+                (0, 1, 5, 4),  # side
+                (1, 2, 6, 5),
+                (2, 3, 7, 6),
+                (3, 0, 4, 7),
             ]
             faces_list = []
             for it, cube in enumerate(points):
-                #plot the cubes
+                # plot the cubes
                 for face in faces:
                     faces_list.append([cube[face[0]], cube[face[1]], cube[face[2]], cube[face[3]]])
-            
-            # Optional: connect corresponding vertices as thin faces (quads) between cubes
+
+                # Optional: connect corresponding vertices as thin faces (quads) between cubes
                 if it < len(points) - 1:
                     cube_a = points[it]
-                    cube_b = points[it+1]
-                    for v0, v1 in [(0,1),(1,2),(2,3),(3,0), (4,5),(5,6),(6,7),(7,4), (0,4),(1,5),(2,6),(3,7)]:
+                    cube_b = points[it + 1]
+                    for v0, v1 in [
+                        (0, 1),
+                        (1, 2),
+                        (2, 3),
+                        (3, 0),
+                        (4, 5),
+                        (5, 6),
+                        (6, 7),
+                        (7, 4),
+                        (0, 4),
+                        (1, 5),
+                        (2, 6),
+                        (3, 7),
+                    ]:
                         # create a quad connecting the edge from cube_a to cube_b
                         faces_list.append([cube_a[v0], cube_a[v1], cube_b[v1], cube_b[v0]])
 
-            
             # Create Poly3DCollection
-            pc = Poly3DCollection(faces_list, facecolors='cyan', edgecolors='k', linewidths=0.0005,
-                                  alpha=0.005)
+            pc = Poly3DCollection(
+                faces_list, facecolors="cyan", edgecolors="k", linewidths=0.0005, alpha=0.005
+            )
             ax.add_collection3d(pc)
 
     if show_center_point:
@@ -731,6 +734,36 @@ def plot_n_to_3_solution_enclosure(
 
     return ax
 
+def sample_domain(p, domain_size, n_samples_mc, margin=0.0, rng=None):
+    """
+    Samples points on a given domain.
+    Args:
+        p (tuple): The center point of the square (px, py).
+        domain_size (float): The size of the domain.
+        n_samples_mc (int): The number of samples to generate.
+        margin (float): The margin from the edge of the domain.
+        rng (np.random.Generator): Optional random number generator.
+
+    Returns:
+        np.ndarray: An array of shape (2, n_samples_mc) containing the sampled points.
+    """
+    # Specify random number generator
+    if rng is None:
+        rng = np.random.default_rng()
+
+    px, py = p
+    half = domain_size / 2 - margin  # Pull in slightly from the actual edge
+
+    x_min, x_max = px - half, px + half
+    y_min, y_max = py - half, py + half
+
+
+    samples = []
+    xs = rng.uniform(x_min, x_max, n_samples_mc)
+    ys = rng.uniform(y_min, y_max, n_samples_mc)
+    samples.extend(zip(xs, ys))
+
+    return np.array(samples).T  # Shape: (2, n_samples_mc)
 
 def sample_on_square_boundary(p, domain_size, n_samples_mc, margin=0.0, rng=None):
     """
@@ -776,3 +809,32 @@ def sample_on_square_boundary(p, domain_size, n_samples_mc, margin=0.0, rng=None
     samples.extend(zip([x_max] * n_side, ys))
 
     return np.array(samples).T  # Shape: (2, n_samples_mc)
+
+def plot_2d_interval(intd_x1, intd_x2, ax=None, resolution=100, **kwargs):
+    """
+    Function that plots 2D intervals, to be used to plot2D intervals as a 'square'
+    """
+
+    intd_x1_vals = np.linspace(
+        intd_x1.lower,
+        intd_x1.upper,
+        resolution,
+    )
+    intd_x2_vals = np.linspace(
+        intd_x2.lower,
+        intd_x2.upper,
+        resolution,
+    )
+
+    coords = np.zeros((4 * resolution, 2))
+    coords[0:100, :] = np.array([[intd_x1_vals[it], intd_x2.lower] for it in range(resolution)])
+    coords[100:200, :] = np.array([[intd_x1.upper, intd_x2_vals[it]] for it in range(resolution)])
+    coords[200:300, :] = np.array([[intd_x1_vals[-it-1], intd_x2.upper] for it in range(resolution)])
+    coords[300:400, :] = np.array([[intd_x1.lower, intd_x2_vals[-it-1]] for it in range(resolution)])
+
+    ax.plot(coords[:, 0], coords[:, 1], **kwargs)
+
+    return ax
+
+
+
