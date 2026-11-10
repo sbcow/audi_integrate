@@ -215,10 +215,11 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
             raise RuntimeError(
                 f"The order of the Taylor models is not equal. Review: {[x.order for x in xs0]}."
             )
-        t_order = xs0[0].order  # Get order of Taylor poly
+        if t_order is None:
+            t_order = xs0[0].order  # Get order of Taylor poly
 
     # If time order not specified, then make equal to order of Taylor model
-    if t_order is None:
+    elif t_order is None:
         raise RuntimeError(
             "t_order is not specified, but the input xs0 are not Taylor models and so t_order cannot be set automatically"
         )
@@ -228,8 +229,7 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
 
     # Loop over orders, adding Taylor terms
     variables = set().union(*(xs0_it.tpol.symbol_set for xs0_it in xs0))
-    order = xs0[0].order
-    for o in range(1, order + 1):
+    for o in range(1, t_order + 1):
         # 'sorted' here generally should work if 'x1', 'x2', or 'x', 'y'
         xs = (
             xs
@@ -288,9 +288,9 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
     # Fill in enclosure bound for B(x(t)) in k+1th term to get time component.
     remainder_time_component_xs = (
         1
-        / math.factorial(order + 1)
-        * get_nth_deriv(order + 1, sorted(variables), derivatives, *B_xs)
-        * ss ** (order + 1)
+        / math.factorial(t_order + 1)
+        * get_nth_deriv(t_order + 1, sorted(variables), derivatives, *B_xs)
+        * ss ** (t_order + 1)
     )
 
     # Add k+1th time rem bound to existing bound
