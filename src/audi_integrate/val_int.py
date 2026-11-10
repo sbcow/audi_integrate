@@ -179,7 +179,7 @@ def get_nth_deriv(o, variables, derivatives, *objs):
     return np.array([derivatives[o, v](*objs) for v in variables])
 
 
-def propagate_validated_step(xs0, t_i, t_ip1, derivatives, eps=0.01, n_it=5, t_order=None):
+def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_it=5, t_order=None):
     """
     Function that propagates a 2-dimensional system of ODEs from an initial time step to the next
     time step.
@@ -194,12 +194,14 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, eps=0.01, n_it=5, t_o
         The next timestep
     derivatives : np.ndarray[lambda function]
         A mxn array with time derivatives up to m orders and for n variables
+    ho : bool
+        Determines whether or not to use the higher order enclosure method
     eps : float
         The inflation of the initial enclosure bound guess
     n_it : int
         The number of Picard iterations to find a valid enclosure
     t_order : int
-        The order of temporal Taylor expansion of the solution 
+        The order of temporal Taylor expansion of the solution
     """
 
     # Define step size
@@ -258,10 +260,17 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, eps=0.01, n_it=5, t_o
 
     # Iterate with Picard-Lindelof operator to obtain enclosure
     for it in range(n_it):
+
         # Get B_j+1
-        B_jp1_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(
-            1, sorted(variables), derivatives, *B_j_xs
-        )
+        if ho:
+            B_jp1_xs = xs_bounds
+            for i in range(1, t_order):
+                B_jp1_xs += int_d(0, ss) ** i * get_nth_deriv(i, sorted(variables), derivatives, *xs_bounds)
+            B_jp1_xs += int_d(0, ss) ** (t_order+1) * get_nth_deriv(t_order+1, sorted(variables), derivatives, *B_j_xs)
+        else:
+            B_jp1_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(
+                1, sorted(variables), derivatives, *B_j_xs
+            )
 
         # Inclusion check
         if all([B_jp1_xs[it].is_subset(B_j_xs[it]) for it in range(len(B_j_xs))]):
@@ -297,7 +306,7 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, eps=0.01, n_it=5, t_o
 
 
 def propagate_tm_validated(
-    f, x_vec: list, t, ic: list, t_order: int, order: int, th, ds, rem_bound=int_d(0.0, 0.0)
+    f, x_vec: list, t, ic: list, t_order: int, order: int, th, ds, ho=True, rem_bound=int_d(0.0, 0.0)
 ):
     """
     This function propagates Taylor models over a time history using validated Taylor integration.
@@ -322,6 +331,8 @@ def propagate_tm_validated(
         The time history to be propagated
     ds : int_d
         The domain size of the Taylor models
+    ho : bool
+        Determines whether or not to use higher order enclosure method
     rem_bound : int_d
         The remainder bound of the Taylor models
 
@@ -348,11 +359,11 @@ def propagate_tm_validated(
     # Now we loop over time and perform the Taylor integration
     tm_d = np.empty((len(th), len(x_vec)), dtype=object)
     tm_d[0, :] = Ts
-    for it in range(0, len(th)-1):
+    for it in range(0, len(th) - 1):
         Tsp1 = propagate_validated_step(
-            Ts, th[it], th[it + 1], lambdified_derivatives, t_order=t_order
+            Ts, th[it], th[it + 1], lambdified_derivatives, t_order=t_order, ho=ho
         )
-        tm_d[it+1, :] = Tsp1
+        tm_d[it + 1, :] = Tsp1
 
         Ts = Tsp1
 
