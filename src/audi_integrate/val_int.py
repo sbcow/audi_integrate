@@ -47,11 +47,11 @@ def picard(f, pcd_func: np.ndarray, int_var: gdual | taylor_model, n_it: int, x0
     return g_xp1
 
 
-def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5):
+def propagate_validated_step_picard_old(f, tms, t_var, t0, tp1, n_it=5):
 
-    # Create time variable as a TM 
+    # Create time variable as a TM
     t_exp_point = {t_var.name: 0}
-    t_domain = {t_var.name: int_d(0, tp1-t0)}
+    t_domain = {t_var.name: int_d(0, tp1 - t0)}
     t_gd = gdual(t_exp_point[t_var.name], t_var.name, 1) + t0
     t_T = taylor_model(t_gd, int_d(0.0, 0.0), t_exp_point, t_domain)
 
@@ -64,8 +64,14 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5):
         tm.rem_bound = int_d(0.0, 0.0)
 
     # Get initial guess from bound of picarded n+2 times minus picarded n+1 times
-    B_0 = np.array([eq.get_bounds() + eq.rem_bound for eq in picard(f, tms_np1_pcd, t_T, 1, x0=tms) - tms_np1_pcd])
+    B_0 = np.array(
+        [
+            eq.get_bounds() + eq.rem_bound
+            for eq in picard(f, tms_np1_pcd, t_T, 1, x0=tms) - tms_np1_pcd
+        ]
+    )
 
+    inclusions = []
     for it in range(n_it):
         # Interval estimate
         B_j = 2**it * B_0
@@ -74,15 +80,25 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5):
         for bd, tm in zip(B_j, tms_np1_pcd):
             tm.rem_bound = bd
 
-        # Get A(M+I_k) from Makino sec6.1.5
-        B_np2_pcd = np.array(
-            [eq.get_bounds() + eq.rem_bound for eq in picard(f, tms_np1_pcd, t_T, 1, x0=tms)]
-        )
-        # This is M+I_k from Makino sec6.1.5
-        B_np1_pcd = np.array([eq.get_bounds() + eq.rem_bound for eq in tms_np1_pcd])
+        # # Get A(M+I_k) from Makino sec6.1.5
+        # B_np2_pcd = np.array(
+        #     [eq.get_bounds() + eq.rem_bound for eq in picard(f, tms_np1_pcd, t_T, 1, x0=tms)]
+        # )
+        # # This is M+I_k from Makino sec6.1.5
+        # B_np1_pcd = np.array([eq.get_bounds() + eq.rem_bound for eq in tms_np1_pcd])
+        #
+        # # Check enclosure
+        # inclusions.append([B_np2_pcd[0] - B_np1_pcd[0], B_np2_pcd[1], B_np1_pcd[1]])
+        # if all([bjp2.is_subset(bjp1) for bjp2, bjp1 in zip(B_np2_pcd, B_np1_pcd)]):
+        #     val_tms = tms_np1_pcd
+        #     break
+        #
 
-        # Check enclosure
-        if all([bjp2.is_subset(bjp1) for bjp2, bjp1 in zip(B_np2_pcd, B_np1_pcd)]):
+        residual = [a - p for a, p in zip(picard(f, tms_np1_pcd, t_T, 1, x0=tms), tms_np1_pcd)]
+
+        R = np.array([eq.get_bounds() + eq.rem_bound for eq in residual])
+        inclusions.append(R)
+        if all(r.is_subset(i) for r, i in zip(R, B_j)):
             val_tms = tms_np1_pcd
             break
 
@@ -93,13 +109,71 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5):
             )
 
     # Evaluate the Taylor model at t = t+h
-    val_tms_tf = np.array([tm.subs(t_var.name, tp1-t0) for tm in val_tms])
+    val_tms_tf = np.array([tm.subs(t_var.name, tp1 - t0) for tm in val_tms])
 
     return val_tms_tf
 
 
+def _enclosure_of_difference(image, poly):
+    """Bounds of (image - poly). The remainder is taken from `image` only,
+    so any remainder carried by `poly` (the trial I_j) is not subtracted."""
+    out = []
+    for a, m in zip(image, poly):
+        rem_a = a.rem_bound  # remainder of A(M + I_j), captured before subtracting
+        d = a - m  # polynomial part is exact
+        d.rem_bound = rem_a  # overwrite the (rem_a - rem_m) that subtraction produced
+        out.append(d.get_bounds() + d.rem_bound)
+    return np.array(out)
+
+
+def get_interval_full(arr_int):
+    return np.array([arr_int[0].lower, arr_int[0].upper, arr_int[1].lower, arr_int[1].upper])
+
+def print_interval_pretty(arr_int):
+    print(*arr_int, sep="\n")
+
+def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5):
+    t_exp_point = {t_var.name: 0}
+    t_domain = {t_var.name: int_d(0, tp1 - t0)}
+    t_gd = gdual(t_exp_point[t_var.name], t_var.name, 1) + t0
+    t_T = taylor_model(t_gd, int_d(0.0, 0.0), t_exp_point, t_domain)
+
+    # Polynomial candidate M: Picard iterate with the remainder dropped
+    M = picard(f, tms, t_T, tms[0].order + 1)
+    for tm in M:
+        tm.rem_bound = int_d(0.0, 0.0)
+
+    b_enclosures = []
+    r_enclosures = []
+    d_enclosures = []
+    # I_0 = A(M) - M  (eq. 3.9)
+    B_0 = _enclosure_of_difference(picard(f, M, t_T, 1, x0=tms), M)
+
+    for it in range(n_it):
+        B_j = 2**it * B_0  # eq. 3.10
+        b_enclosures.append(get_interval_full(B_j))
+
+        for bd, tm in zip(B_j, M):  # candidate set M + I_j
+            tm.rem_bound = bd
+
+        R = _enclosure_of_difference(picard(f, M, t_T, 1, x0=tms), M)  # A(M+I_j) - M
+        r_enclosures.append(get_interval_full(R))
+
+        d_enclosures.append(b_enclosures[it] - r_enclosures[it])
+
+        if all(r.is_subset(i) for r, i in zip(R, B_j)):  # eq. 3.11
+            break
+        if it == n_it - 1:
+            raise RuntimeError(
+                f"No inclusion found after {n_it} iterations. Try a smaller step or higher order."
+            )
+
+    # M already carries rem_bound = B_j
+    return np.array([tm.subs(t_var.name, tp1 - t0) for tm in M])
+
+
 def propagate_tm_validated_picard(
-    f, x_vec: list, t: sp.Symbol, ic: list, order: int, th, ds, rem_bound=int_d(0.0, 0.0)
+    f, x_vec: list, t: sp.Symbol, ic: list, order: int, th, ds, rem_bound=int_d(0.0, 0.0), n_it=5
 ):
     """
     This function propagates Taylor models over a time history using Picard integration.
@@ -148,7 +222,7 @@ def propagate_tm_validated_picard(
     tm_d = np.empty((len(th), len(x_vec)), dtype=object)
     tm_d[0, :] = Ts
     for it in range(0, len(th) - 1):
-        Tsp1 = propagate_validated_step_picard(f, Ts, t, th[it], th[it + 1])
+        Tsp1 = propagate_validated_step_picard(f, Ts, t, th[it], th[it + 1], n_it=n_it)
         tm_d[it + 1, :] = Tsp1
 
         Ts = Tsp1
