@@ -16,6 +16,11 @@ from .plotting_functions import (
     plot_2d_interval,
 )
 from .numerical_integrators import rk78_t, rk4_t, euler
+from .io import write_config_to_json, save, load_gdual, load_taylor_model
+
+# Define project root
+from pathlib import Path
+PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 
 __all__ = [
     "integrate",
@@ -35,4 +40,9 @@ __all__ = [
     "rk4_t",
     "euler",
     "check_is_subset",
+    "write_config_to_json",
+    "save",
+    "load_gdual",
+    "load_taylor_model",
+    "PROJECT_ROOT"
 ]

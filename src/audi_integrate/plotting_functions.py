@@ -5,6 +5,7 @@ import numpy as np
 import matplotlib.colors as col
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch, Rectangle
+from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
 import copy
@@ -367,7 +368,9 @@ def get_enclosure_line_coords_ndim(
     resolution=100,
 ):
     """
-    Get the coordinates of the enclosure line for a given variable index.
+    Get the coordinates of the enclosure line for a given variable index. I.e. all variables except
+    for one are constant at minimum or maximum, and the independent variable is samples along its
+    domain. Then a line is created from this
 
     Args:
         tm (taylor_model): The Taylor model.
@@ -379,10 +382,6 @@ def get_enclosure_line_coords_ndim(
     Returns:
         np.ndarray: The coordinates of the enclosure line.
     """
-
-    # Get variable domains
-    var_symb_d = tm.domain[symb]
-    var_symb_ds = np.abs(var_symb_d.upper - var_symb_d.lower)
 
     # Get domain values of constant variables
     const_symb_values = {}
@@ -401,17 +400,21 @@ def get_enclosure_line_coords_ndim(
     }
 
     # Create list of coordinates of variable and evaluate polynomial
+    var_symb_d = tm.domain[symb]
     var_symb_vals = np.linspace(
         var_symb_d.lower - tm.exp_point[symb],
         var_symb_d.upper - tm.exp_point[symb],
         resolution,
     )
-    symb_vals = []
-    for val in var_symb_vals:
-        evaluate_dict["d" + symb] = val
-        symb_vals.append(tm.tpol.evaluate(evaluate_dict))
+    evaluate_dict["d" + symb] = var_symb_vals
 
-    return symb_vals
+    # symb_vals = []
+    # for val in var_symb_vals:
+    #     evaluate_dict["d" + symb] = val
+    #     symb_vals.append(tm.tpol.evaluate(evaluate_dict))
+    # return symb_vals
+
+    return np.array([tm.tpol.evaluate({**evaluate_dict, "d" + symb: v}) for v in var_symb_vals])
 
 
 def get_solution_enclosure_ndim(
@@ -439,17 +442,11 @@ def get_solution_enclosure_ndim(
     coords_list = []
     # Loop over all variables as the 'independent' variable'
     for symb in tm.tpol.symbol_set:
-
-        other_symbs = copy.deepcopy(tm.tpol.symbol_set)
-        other_symbs.remove(symb)
-        list_of_other_symb_dicts = []
-        for hyper_point in hypercube_points:
-            list_of_other_symb_dicts.append(
-                {other_symbs[ind]: onoff for ind, onoff in enumerate(hyper_point)}
-            )
+        other_symbs = [s for s in tm.tpol.symbol_set if s != symb]
 
         # Loop over combinations of fixing lower/upper bounds of other variables
-        for other_symb_dict in list_of_other_symb_dicts:
+        for hyper_point in hypercube_points:
+            other_symb_dict = dict(zip(other_symbs, hyper_point))
 
             # Retrieve coordinates of specific hypercube enclosure line
             symb_vals = get_enclosure_line_coords_ndim(
@@ -511,66 +508,51 @@ def plot_n_to_2_solution_enclosure(
 
     assert len(coords_list2) == len(coords_list1)
 
+    # Remainder sizes are the same for every curve, so check them once
+    dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
+    dx2 = tm2.rem_bound.upper - tm2.rem_bound.lower
+    draw_rem = plot_remainder_bound
+    if draw_rem and dx1 == 0 and dx2 == 0:
+        draw_rem = False
+        if verbose:
+            print("Remainder bound is 0")
+    if draw_rem and (np.isinf(dx1) or np.isinf(dx2)):
+        draw_rem = False
+        if verbose:
+            print("Remainder bound is infinity.")
+
+    # Rectangle corners relative to a point on the curve, same order as before
+    lo1, lo2 = tm1.rem_bound.lower, tm2.rem_bound.lower
+    up1, up2 = tm1.rem_bound.upper, tm2.rem_bound.upper
+    rect = np.array([(lo1, lo2), (up1, lo2), (up1, up2), (lo1, up2)])
+
+    rem_segments = []
     # Loop through all the points
     for ls1, ls2 in zip(coords_list1, coords_list2):
 
         # Plot solution enclosure
         ax.plot(ls1, ls2, c=color, linewidth=0.5)
 
-        if plot_remainder_bound:
-            dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
-            dx2 = tm2.rem_bound.upper - tm2.rem_bound.lower
+        if draw_rem:
+            curve = np.column_stack([ls1, ls2])  # (N, 2)
+            points = curve[:, None, :] + rect    # (N, 4, 2): corners at every point
 
-            # Return if rem bound is 0 or infty
-            if dx1 == 0 and dx2 == 0:
-                if verbose:
-                    print("Remainder bound is 0")
-                continue
-            if np.isinf(dx1) or np.isinf(dx2):
-                if verbose:
-                    print("Remainder bound is infinity.")
-                continue
+            # Dashed segments joining consecutive corners, one set per corner
+            rem_segments += [np.stack([p[:-1], p[1:]], axis=1) for p in points.transpose(1, 0, 2)]
 
-            # Get points from all the corners of the squares
-            points = []
-            for it2, (x1, x2) in enumerate(zip(ls1, ls2)):
+            # Rectangles at the two ends of the curve
+            for x1, x2 in (curve[0], curve[-1]):
+                ax.add_patch(Rectangle(
+                    (x1 + lo1, x2 + lo2), dx1, dx2,
+                    edgecolor=color, facecolor="none", alpha=1,
+                    linestyle="--", linewidth=0.5,
+                ))
 
-                if it2 == 0 or it2 == len(ls1) - 1:
-                    lower_x1 = x1 + tm1.rem_bound.lower
-                    lower_x2 = x2 + tm2.rem_bound.lower
-                    rect = Rectangle(
-                        (lower_x1, lower_x2),
-                        dx1,
-                        dx2,
-                        edgecolor=color,
-                        facecolor="none",
-                        alpha=1,
-                        linestyle="--",
-                        linewidth=0.5,
-                    )
-                    ax.add_patch(rect)
-
-                # Corners of the rectangle
-                corners = [
-                    (x1 + tm1.rem_bound.lower, x2 + tm2.rem_bound.lower),
-                    (x1 + tm1.rem_bound.upper, x2 + tm2.rem_bound.lower),
-                    (x1 + tm1.rem_bound.upper, x2 + tm2.rem_bound.upper),
-                    (x1 + tm1.rem_bound.lower, x2 + tm2.rem_bound.upper),
-                ]
-                # Add the corners to the list of points
-                points.append(corners)
-
-            points = np.array(points)
-            for i in range(4):
-                for j in range(len(points) - 1):
-                    ax.plot(
-                        points[j : j + 2, i, 0],
-                        points[j : j + 2, i, 1],
-                        c=color,
-                        lw=0.5,
-                        linestyle="--",
-                        alpha=1,
-                    )
+    if rem_segments:
+        # One artist for all dashed segments instead of one Line2D per segment
+        ax.add_collection(LineCollection(
+            np.concatenate(rem_segments), colors=color, linewidths=0.5, linestyles="--",
+        ))
 
     if show_center_point:
         ax.scatter(cp1, cp2, color=color)
@@ -582,6 +564,156 @@ def plot_n_to_2_solution_enclosure(
 
     return ax
 
+# def plot_n_to_3_solution_enclosure(
+#     tm1,
+#     tm2,
+#     tm3,
+#     ax,
+#     resolution=100,
+#     color="k",
+#     show_center_point=False,
+#     plot_remainder_bound=True,
+#     verbose=False,
+# ):
+#     """
+#     Plot the solution enclosure between two Taylor models in 3D.
+#
+#     Args:
+#         tm1 (taylor_model): The first Taylor model.
+#         tm2 (taylor_model): The second Taylor model.
+#         ax: The axes to plot on.
+#         resolution (int): The number of points to use for plotting.
+#         color (str): The color of the plot.
+#         show_center_point (bool): Whether to show the center point.
+#         plot_remainder_bound (bool): Whether to plot the remainder bound.
+#         verbose (bool): Whether to print verbose output.
+#
+#     Returns:
+#         ax: The updated axes with the plotted solution enclosure.
+#     """
+#
+#     # Expand symbol set so taylor models include same set
+#     symbs1 = set(tm1.tpol.symbol_set)
+#     symbs2 = set(tm2.tpol.symbol_set)
+#     symbs3 = set(tm3.tpol.symbol_set)
+#     not_in_1 = (symbs2 | symbs3) - symbs1
+#     not_in_2 = (symbs1 | symbs3) - symbs2
+#     not_in_3 = (symbs1 | symbs2) - symbs3
+#
+#     tm_23_domain = tm2.domain | tm3.domain
+#     new_domains = {var: tm_23_domain[var] for var in not_in_1}
+#     tm_23_exp_point = tm2.exp_point | tm3.exp_point
+#     new_exp_points = {var: tm_23_exp_point[var] for var in not_in_1}
+#     tm1.extend_symbol_set([var for var in not_in_1], new_exp_points, new_domains)
+#
+#     tm_13_domain = tm1.domain | tm3.domain
+#     new_domains = {var: tm_13_domain[var] for var in not_in_2}
+#     tm_13_exp_point = tm1.exp_point | tm3.exp_point
+#     new_exp_points = {var: tm_13_exp_point[var] for var in not_in_2}
+#     tm2.extend_symbol_set([var for var in not_in_2], new_exp_points, new_domains)
+#
+#     tm_21_domain = tm2.domain | tm1.domain
+#     new_domains = {var: tm_21_domain[var] for var in not_in_3}
+#     tm_21_exp_point = tm2.exp_point | tm1.exp_point
+#     new_exp_points = {var: tm_21_exp_point[var] for var in not_in_3}
+#     tm3.extend_symbol_set([var for var in not_in_3], new_exp_points, new_domains)
+#
+#     # Get coordinate lists for all combinations of hypercubes
+#     cp1, coords_list1 = get_solution_enclosure_ndim(tm1, resolution=resolution)
+#     cp2, coords_list2 = get_solution_enclosure_ndim(tm2, resolution=resolution)
+#     cp3, coords_list3 = get_solution_enclosure_ndim(tm3, resolution=resolution)
+#
+#     assert len(coords_list2) == len(coords_list1)
+#     assert len(coords_list3) == len(coords_list1)
+#
+#     # Loop through all the points
+#     for ls1, ls2, ls3 in zip(coords_list1, coords_list2, coords_list3):
+#
+#         # Plot solution enclosure
+#         ax.plot(ls1, ls2, ls3, color=color, linewidth=0.5)
+#
+#         if plot_remainder_bound:
+#             dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
+#             dx2 = tm2.rem_bound.upper - tm2.rem_bound.lower
+#             dx3 = tm3.rem_bound.upper - tm3.rem_bound.lower
+#
+#             # Return if rem bound is 0 or infty
+#             if dx1 == 0 and dx2 == 0 and dx3 == 0:
+#                 if verbose:
+#                     print("Remainder bound is 0")
+#                 continue
+#             if np.isinf(dx1) or np.isinf(dx2) or np.isinf(dx3):
+#                 if verbose:
+#                     print("Remainder bound is infinity.")
+#                 continue
+#
+#             # Get points from all the corners of the squares
+#             points = []
+#             for it2, (x1, x2, x3) in enumerate(zip(ls1, ls2, ls3)):
+#                 # Corners of the rectangle
+#                 lower_x1 = x1 + tm1.rem_bound.lower
+#                 lower_x2 = x2 + tm2.rem_bound.lower
+#                 lower_x3 = x3 + tm3.rem_bound.lower
+#                 vertices = [
+#                     (lower_x1, lower_x2, lower_x3),
+#                     (lower_x1 + dx1, lower_x2, lower_x3),
+#                     (lower_x1 + dx1, lower_x2 + dx2, lower_x3),
+#                     (lower_x1, lower_x2 + dx2, lower_x3),
+#                     (lower_x1, lower_x2, lower_x3 + dx3),
+#                     (lower_x1 + dx1, lower_x2, lower_x3 + dx3),
+#                     (lower_x1 + dx1, lower_x2 + dx2, lower_x3 + dx3),
+#                     (lower_x1, lower_x2 + dx2, lower_x3 + dx3),
+#                 ]
+#
+#                 # Add the corners to the list of points
+#                 points.append(vertices)
+#
+#             ### Face collection ###
+#             faces = [
+#                 (0, 1, 2, 3),  # bottom
+#                 (4, 5, 6, 7),  # top
+#                 (0, 1, 5, 4),  # side
+#                 (1, 2, 6, 5),
+#                 (2, 3, 7, 6),
+#                 (3, 0, 4, 7),
+#             ]
+#             faces_list = []
+#             for it, cube in enumerate(points):
+#                 # plot the cubes
+#                 for face in faces:
+#                     faces_list.append([cube[face[0]], cube[face[1]], cube[face[2]], cube[face[3]]])
+#
+#                 # Optional: connect corresponding vertices as thin faces (quads) between cubes
+#                 if it < len(points) - 1:
+#                     cube_a = points[it]
+#                     cube_b = points[it + 1]
+#                     for v0, v1 in [
+#                         (0, 1),
+#                         (1, 2),
+#                         (2, 3),
+#                         (3, 0),
+#                         (4, 5),
+#                         (5, 6),
+#                         (6, 7),
+#                         (7, 4),
+#                         (0, 4),
+#                         (1, 5),
+#                         (2, 6),
+#                         (3, 7),
+#                     ]:
+#                         # create a quad connecting the edge from cube_a to cube_b
+#                         faces_list.append([cube_a[v0], cube_a[v1], cube_b[v1], cube_b[v0]])
+#
+#             # Create Poly3DCollection
+#             pc = Poly3DCollection(
+#                 faces_list, facecolors="cyan", edgecolors="k", linewidths=0.0005, alpha=0.005
+#             )
+#             ax.add_collection3d(pc)
+#
+#     if show_center_point:
+#         ax.scatter(cp1, cp2, cp3, color=color)
+#
+#     return ax
 
 def plot_n_to_3_solution_enclosure(
     tm1,
@@ -645,94 +777,67 @@ def plot_n_to_3_solution_enclosure(
     assert len(coords_list2) == len(coords_list1)
     assert len(coords_list3) == len(coords_list1)
 
-    # Loop through all the points
+    # Remainder sizes are the same for every curve, so check them once
+    dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
+    dx2 = tm2.rem_bound.upper - tm2.rem_bound.lower
+    dx3 = tm3.rem_bound.upper - tm3.rem_bound.lower
+    draw_rem = plot_remainder_bound
+    if draw_rem and dx1 == 0 and dx2 == 0 and dx3 == 0:
+        draw_rem = False
+        if verbose:
+            print("Remainder bound is 0")
+    if draw_rem and (np.isinf(dx1) or np.isinf(dx2) or np.isinf(dx3)):
+        draw_rem = False
+        if verbose:
+            print("Remainder bound is infinity.")
+
+    # Cube geometry, same vertex and face order as before
+    lower = np.array([tm1.rem_bound.lower, tm2.rem_bound.lower, tm3.rem_bound.lower])
+    cube = np.array([dx1, dx2, dx3]) * np.array([
+        (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+        (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1),
+    ])  # (8, 3) corner offsets of one box
+    faces = np.array([
+        (0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4),
+        (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
+    ])
+    edges = np.array([
+        (0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6),
+        (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7),
+    ])
+    e0, e1 = edges.T
+
+    all_faces = []
     for ls1, ls2, ls3 in zip(coords_list1, coords_list2, coords_list3):
 
         # Plot solution enclosure
         ax.plot(ls1, ls2, ls3, color=color, linewidth=0.5)
 
-        if plot_remainder_bound:
-            dx1 = tm1.rem_bound.upper - tm1.rem_bound.lower
-            dx2 = tm2.rem_bound.upper - tm2.rem_bound.lower
-            dx3 = tm3.rem_bound.upper - tm3.rem_bound.lower
+        if draw_rem:
+            curve = np.column_stack([ls1, ls2, ls3])     # (N, 3)
+            boxes = curve[:, None, :] + lower + cube     # (N, 8, 3)
 
-            # Return if rem bound is 0 or infty
-            if dx1 == 0 and dx2 == 0 and dx3 == 0:
-                if verbose:
-                    print("Remainder bound is 0")
-                continue
-            if np.isinf(dx1) or np.isinf(dx2) or np.isinf(dx3):
-                if verbose:
-                    print("Remainder bound is infinity.")
-                continue
+            # Faces of every box on the curve: (N*6, 4, 3)
+            all_faces.append(boxes[:, faces].reshape(-1, 4, 3))
 
-            # Get points from all the corners of the squares
-            points = []
-            for it2, (x1, x2, x3) in enumerate(zip(ls1, ls2, ls3)):
-                # Corners of the rectangle
-                lower_x1 = x1 + tm1.rem_bound.lower
-                lower_x2 = x2 + tm2.rem_bound.lower
-                lower_x3 = x3 + tm3.rem_bound.lower
-                vertices = [
-                    (lower_x1, lower_x2, lower_x3),
-                    (lower_x1 + dx1, lower_x2, lower_x3),
-                    (lower_x1 + dx1, lower_x2 + dx2, lower_x3),
-                    (lower_x1, lower_x2 + dx2, lower_x3),
-                    (lower_x1, lower_x2, lower_x3 + dx3),
-                    (lower_x1 + dx1, lower_x2, lower_x3 + dx3),
-                    (lower_x1 + dx1, lower_x2 + dx2, lower_x3 + dx3),
-                    (lower_x1, lower_x2 + dx2, lower_x3 + dx3),
-                ]
-
-                # Add the corners to the list of points
-                points.append(vertices)
-
-            ### Face collection ###
-            faces = [
-                (0, 1, 2, 3),  # bottom
-                (4, 5, 6, 7),  # top
-                (0, 1, 5, 4),  # side
-                (1, 2, 6, 5),
-                (2, 3, 7, 6),
-                (3, 0, 4, 7),
-            ]
-            faces_list = []
-            for it, cube in enumerate(points):
-                # plot the cubes
-                for face in faces:
-                    faces_list.append([cube[face[0]], cube[face[1]], cube[face[2]], cube[face[3]]])
-
-                # Optional: connect corresponding vertices as thin faces (quads) between cubes
-                if it < len(points) - 1:
-                    cube_a = points[it]
-                    cube_b = points[it + 1]
-                    for v0, v1 in [
-                        (0, 1),
-                        (1, 2),
-                        (2, 3),
-                        (3, 0),
-                        (4, 5),
-                        (5, 6),
-                        (6, 7),
-                        (7, 4),
-                        (0, 4),
-                        (1, 5),
-                        (2, 6),
-                        (3, 7),
-                    ]:
-                        # create a quad connecting the edge from cube_a to cube_b
-                        faces_list.append([cube_a[v0], cube_a[v1], cube_b[v1], cube_b[v0]])
-
-            # Create Poly3DCollection
-            pc = Poly3DCollection(
-                faces_list, facecolors="cyan", edgecolors="k", linewidths=0.0005, alpha=0.005
+            # Quads joining each box to the next: ((N-1)*12, 4, 3)
+            a, b = boxes[:-1], boxes[1:]
+            all_faces.append(
+                np.stack([a[:, e0], a[:, e1], b[:, e1], b[:, e0]], axis=2).reshape(-1, 4, 3)
             )
-            ax.add_collection3d(pc)
+
+    if all_faces:
+        # One collection for the whole plot instead of one per curve
+        ax.add_collection3d(Poly3DCollection(
+            np.concatenate(all_faces),
+            facecolors="cyan", edgecolors="k", linewidths=0.0005, alpha=0.005,
+        ))
 
     if show_center_point:
         ax.scatter(cp1, cp2, cp3, color=color)
 
     return ax
+
 
 def sample_domain(p, domain_size, n_samples_mc, margin=0.0, rng=None):
     """
@@ -835,6 +940,4 @@ def plot_2d_interval(intd_x1, intd_x2, ax=None, resolution=100, **kwargs):
     ax.plot(coords[:, 0], coords[:, 1], **kwargs)
 
     return ax
-
-
 

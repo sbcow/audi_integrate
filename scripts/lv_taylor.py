@@ -1,17 +1,14 @@
-from pyaudi import gdual_double as gdual
-from pyaudi import exp, log, cbrt
-from pyaudi import taylor_model, int_d
 import numpy as np
 import copy
 import math
-from mpmath import iv
 import matplotlib.pyplot as plt
-import matplotlib.colors as col
 import matplotlib.patches as mpatches
 import seaborn as sns
 from scipy.integrate import solve_ivp
-
 import sympy as sp
+
+# Specific imports
+from pyaudi import gdual_double as gdual, taylor_model, int_d
 from audi_integrate import *
 
 ################################
@@ -37,8 +34,8 @@ ic = [1, 3]
 domain_size = 0.05
 t_initial = 0.0
 # t_final = 5.488138468035 # 1 revolution
-t_final = 3.00
-step_size = 0.02
+t_final = 5.48
+step_size = 0.05
 n_steps = int(t_final // step_size)
 
 ##################################
@@ -57,8 +54,8 @@ timestep_indices.extend(
 time_history_val = [y_num_viz.t[i] for i in timestep_indices]
 
 # What time orders and Taylor model to analyze
-t_order_range = [8]
-order_range = [2]
+t_order_range = [6]
+order_range = [8]
 tm_d = {}
 
 ################################
@@ -67,9 +64,13 @@ tm_d = {}
 
 for order in order_range:
     for t_order in t_order_range:
-        tm_d[order, t_order] = propagate_tm_validated(f, [x1, x2], t, ic, t_order, order, time_history_val,
-                                           domain_size)
+        tm_d[order, t_order] = propagate_tm_validated(
+            f, [x1, x2], t, ic, t_order, order, time_history_val, domain_size
+        )
 
+##############
+## Plotting ##
+##############
 
 n = len(t_order_range)
 palette = sns.color_palette("Blues", n_colors=n)
@@ -80,26 +81,24 @@ th_indices = [-1]
 
 plot = True
 if plot:
-    # fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 10))
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-    # for it in range(len(time_history) - 1):
     for it in th_indices:
-        # plot_n_to_2_solution_enclosure(y_tm[it][0], y_tm[it][1], ax=ax2, color='r', plot_remainder_bound=False)
         for it2, order in enumerate(order_range):
             for it3, t_order in enumerate(t_order_range):
                 tm_x1, tm_x2 = tm_d[order, t_order][it]
                 plot_n_to_2_solution_enclosure(
                     tm_x1, tm_x2, ax=ax, color=palette[it3], plot_remainder_bound=True
                 )
-                # plot_n_to_2_solution_enclosure(
-                #     y_tm[it][0], y_tm[it][1], ax=ax, color="y", plot_remainder_bound=True
-                # )
         ax.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
 
     legend_elements = [
         mpatches.Patch(facecolor=palette[i], label=f"Order {t_order_range[i]}") for i in range(n)
     ]
     ax.legend(handles=legend_elements, title="Blue Hues")
+
+#################
+## Monte Carlo ##
+#################
 
 monte_carlo = True
 if monte_carlo:

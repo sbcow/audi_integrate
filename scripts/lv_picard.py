@@ -34,7 +34,7 @@ ic = [1, 3]
 domain_size = 0.05
 t_initial = 0.0
 # t_final = 5.488138468035 # 1 revolution
-t_final = 0.1
+t_final = 0.10
 step_size = 0.01
 n_steps = int(t_final // step_size)
 
@@ -49,13 +49,14 @@ y_num_viz = solve_ivp(eom_volterra, (t_initial, t_final), ic, method="RK45", rto
 # as possible
 # timestep_indices = [0]
 # timestep_indices.extend(
-timestep_indices = [np.argwhere(y_num_viz.t >= i)[0][0] for i in np.linspace(t_initial, t_final, n_steps)]
+timestep_indices = [
+    np.argwhere(y_num_viz.t >= i)[0][0] for i in np.linspace(t_initial, t_final, n_steps)
+]
 # )
 time_history_val = [y_num_viz.t[i] for i in timestep_indices]
 
 # What time orders and Taylor model to analyze
-t_order_range = [6]
-order_range = [4]
+order_range = [8]
 tm_d = {}
 
 ################################
@@ -63,17 +64,15 @@ tm_d = {}
 ################################
 
 for order in order_range:
-    for t_order in t_order_range:
-        tm_d[order, t_order] = propagate_tm_validated_picard(
-            eom_volterra, [x1, x2], t, ic, order, time_history_val, domain_size
-        )
+    tm_d[order] = propagate_tm_validated_picard(
+        eom_volterra, [x1, x2], t, ic, order, time_history_val, domain_size, n_it=20
+    )
 
 ##############
 ## Plotting ##
 ##############
 
-n = len(t_order_range)
-palette = sns.color_palette("Blues", n_colors=n)
+palette = sns.color_palette("Blues", n_colors=len(order_range))
 
 # n_indices = 3
 # th_indices = [(len(time_history) // (n_indices-1)) * i for i in range(n_indices-1)]
@@ -84,15 +83,15 @@ if plot:
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
     for it in th_indices:
         for it2, order in enumerate(order_range):
-            for it3, t_order in enumerate(t_order_range):
-                tm_x1, tm_x2 = tm_d[order, t_order][it]
-                plot_n_to_2_solution_enclosure(
-                    tm_x1, tm_x2, ax=ax, color=palette[it3], plot_remainder_bound=True
-                )
+            tm_x1, tm_x2 = tm_d[order][it]
+            plot_n_to_2_solution_enclosure(
+                tm_x1, tm_x2, ax=ax, color=palette[it2], plot_remainder_bound=True
+            )
         ax.plot(y_num_viz.y[0], y_num_viz.y[1], c="k")
 
     legend_elements = [
-        mpatches.Patch(facecolor=palette[i], label=f"Order {t_order_range[i]}") for i in range(n)
+        mpatches.Patch(facecolor=palette[i], label=f"Order {order_range[i]}")
+        for i in range(len(order_range))
     ]
     ax.legend(handles=legend_elements, title="Blue Hues")
 
@@ -138,4 +137,3 @@ if monte_carlo:
 
 if plot or monte_carlo:
     plt.show()
-
