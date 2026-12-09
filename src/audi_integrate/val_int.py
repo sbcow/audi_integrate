@@ -60,17 +60,16 @@ def _enclosure_of_difference(image, poly):
 
 
 def get_interval_full(arr_int):
-    return print(
-        *np.array([arr_int[0].lower, arr_int[0].upper, arr_int[1].lower, arr_int[1].upper]),
-        sep="\n",
-    )
+    return "\n".join(f"[{interval.lower}, {interval.upper}]" for interval in arr_int)
+
 
 #
 # def print_interval_pretty(arr_int):
 #     print(*arr_int, sep="\n")
 #
 
-def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10):
+
+def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10, log=0):
     t_exp_point = {t_var.name: 0}
     t_domain = {t_var.name: int_d(0, tp1 - t0)}
     t_gd = gdual(t_exp_point[t_var.name], t_var.name, 1) + t0
@@ -83,6 +82,13 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10)
 
     # I_0 = A(M) - M  (eq. 3.9)
     B_0 = _enclosure_of_difference(picard(f, M, t_T, 1, x0=tms), M)
+    if log == 2:
+        print(f"""
+Initial enclosure guess:
+{get_interval_full(B_0)}
+
+Starting enclosure inflation.
+        """)
 
     for it in range(n_it):
         B_j = 2**it * B_0  # eq. 3.10
@@ -93,11 +99,23 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10)
         R = _enclosure_of_difference(picard(f, M, t_T, 1, x0=tms), M)  # A(M+I_j) - M
 
         if all(r.is_subset(i) for r, i in zip(R, B_j)):  # eq. 3.11
+            if log == 2:
+                print(f"""
+Enclosure found:
+{get_interval_full(R)} 
+is in
+{get_interval_full(B_j)}
+
+{it} iterations were used to find the enclosure.
+                """)
             break
         if it == n_it - 1:
             raise RuntimeError(
                 f"No inclusion found after {n_it} iterations. Try a smaller step or higher order."
             )
+
+    if log == 2:
+        print("Starting refinement step \n")
 
     # Refinement step
     # Eq. (3.12): M + I_k = A(M + I_{k-1}). The accepted residual R is already I_2.
@@ -109,6 +127,14 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10)
         I_new = _enclosure_of_difference(picard(f, M, t_T, 1, x0=tms), M)
         w_new = sum(i.upper - i.lower for i in I_new)
         if w_new > 0.99 * w:  # decrease below 1%: keep the previous I and stop
+            if log == 2:
+                print(f"""
+Refinement step changes less than 1%.
+Old enclosure:
+{get_interval_full(R)}
+New enclosure:
+{get_interval_full(I_new)}
+                """)
             break
         I, w = I_new, w_new
     for bd, tm in zip(I, M):
@@ -119,7 +145,16 @@ def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10)
 
 
 def propagate_tm_validated_picard(
-    f, x_vec: list, t: sp.Symbol, ic: list, order: int, th, ds, rem_bound=int_d(0.0, 0.0), n_it=5
+    f,
+    x_vec: list,
+    t: sp.Symbol,
+    ic: list,
+    order: int,
+    th,
+    ds,
+    rem_bound=int_d(0.0, 0.0),
+    n_it=5,
+    log=0,
 ):
     """
     This function propagates Taylor models over a time history using Picard integration.
@@ -163,13 +198,20 @@ def propagate_tm_validated_picard(
     Ts = np.array(
         [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
     )
+    if log == 2:
+        print(f"""The initial Taylor models: 
+{Ts}
+                """)
 
     # Now we loop over time and perform the Taylor integration
     tm_d = np.empty((len(th), len(x_vec)), dtype=object)
     tm_d[0, :] = Ts
     for it in range(0, len(th) - 1):
-        Tsp1 = propagate_validated_step_picard(f, Ts, t, th[it], th[it + 1], n_it=n_it)
+        Tsp1 = propagate_validated_step_picard(f, Ts, t, th[it], th[it + 1], n_it=n_it, log=log)
         tm_d[it + 1, :] = Tsp1
+        if log in (1, 2):
+            print(f"""Step {it} from {th[it]} to {th[it + 1]} was propagated successful.
+            """)
 
         Ts = Tsp1
 
@@ -299,7 +341,9 @@ def get_nth_deriv(o, variables, derivatives, *objs):
     return np.array([derivatives[o, v](*objs) for v in variables])
 
 
-def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_it=5, t_order=None):
+def propagate_validated_step(
+    xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_it=5, t_order=None, log=0
+):
     """
     Function that propagates a 2-dimensional system of ODEs from an initial time step to the next
     time step.
@@ -356,6 +400,15 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
             + 1 / math.factorial(o) * get_nth_deriv(o, sorted(variables), derivatives, *xs0) * ss**o
         )
 
+    if log == 2:
+        txt = "high order" if ho else "low order"
+        print(f"""
+        The time-expansion:
+        {xs}
+
+        Starting enclosure inflation (with {txt} Picard iteration).
+        """)
+
     ### Process of inflating remainder guess B_j+1 = B(X_k) + [0, h] * f(B_j) and B_j+1 \subseteq B_j ###
 
     # Define initial guess for inclusion bound B(x(t))
@@ -370,8 +423,15 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
         ]
     )  # If x10, x20 are intervals, rather than Taylor models, than they are themselves the range of that variable
     B_0_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(1, sorted(variables), derivatives, *xs_bounds)
+    if log == 2:
+        print(f"""
+        Initial enclosure guess:
+        {get_interval_full(B_0_xs)}
+        """)
 
     # Inflate slightly
+    if log == 2:
+        print("Slightly inflate bound.\n")
     inflated_bound = lambda eps_var: int_d((1 - eps) * eps_var.lower, (1 + eps) * eps_var.upper)
     B_0_xs = np.array([inflated_bound(B_0_xs_it) for B_0_xs_it in B_0_xs])
 
@@ -379,6 +439,7 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
     B_j_xs = B_0_xs
 
     # Iterate with Picard-Lindelof operator to obtain enclosure
+
     for it in range(n_it):
 
         # Get B_j+1
@@ -398,6 +459,15 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
 
         # Inclusion check
         if all([B_jp1_xs[it].is_subset(B_j_xs[it]) for it in range(len(B_j_xs))]):
+            if log == 2:
+                print(f"""
+Enclosure found:
+{get_interval_full(B_jps_xs)} 
+is in
+{get_interval_full(B_j_xs)}
+
+{it} iterations were used to find the enclosure.
+                """)
             B_xs = B_j_xs
             break
 
@@ -409,6 +479,8 @@ def propagate_validated_step(xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_
 
         B_j_xs = B_jp1_xs
 
+    if log == 2:
+        print("Filling enclosure bound into k+1th term for time component.\n")
     # Fill in enclosure bound for B(x(t)) in k+1th term to get time component.
     remainder_time_component_xs = (
         1
@@ -438,6 +510,7 @@ def propagate_tm_validated(
     ds,
     ho=True,
     rem_bound=int_d(0.0, 0.0),
+    log=0,
 ):
     """
     This function propagates Taylor models over a time history using validated Taylor integration.
@@ -473,9 +546,14 @@ def propagate_tm_validated(
         An mxn array with the Taylor models with m time steps and n variables
     """
     # Generate nth order derivatives symbolically
-    _, lambdified_derivatives = generate_time_derivatives_recursive(
+    derivatives, lambdified_derivatives = generate_time_derivatives_recursive(
         f, x_vec, t, t_order + 1
     )  # order+1 so we can take the Lagrange remainder
+
+    if log == 2:
+        print(f"""All derivatives:
+    {derivatives}
+        """)
 
     # Create Taylor model objects using order
     exp_points = [{var.name: ic[it]} for (it, var) in enumerate(x_vec)]
@@ -487,14 +565,31 @@ def propagate_tm_validated(
         [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
     )
 
+    if log == 2:
+        print(f""" The initial Taylor models:
+                {Ts}
+                """)
     # Now we loop over time and perform the Taylor integration
     tm_d = np.empty((len(th), len(x_vec)), dtype=object)
     tm_d[0, :] = Ts
     for it in range(0, len(th) - 1):
         Tsp1 = propagate_validated_step(
-            Ts, th[it], th[it + 1], lambdified_derivatives, t_order=t_order, ho=ho
+            Ts, th[it], th[it + 1], lambdified_derivatives, t_order=t_order, ho=ho, log=log
         )
+        # Check if the remainder bound is one order of magnitude larger than the initial conditions
+        # (assuming it's all non-dimensional/reasonable
+        if any(
+            [np.abs(tm.rem_bound.lower) > 10 *np.min(np.abs(ic)) for ic, tm in zip(ic, Tsp1)]
+            + [np.abs(tm.rem_bound.upper) > 10 * np.min(np.abs(ic)) for ic, tm in zip(ic, Tsp1)]
+        ):
+            raise RuntimeError(
+                f"The remainder bound is so large that the propagation has become meaningless."
+            )
+
         tm_d[it + 1, :] = Tsp1
+        if log in (1, 2):
+            print(f""" Step {it} from {th[it]} to {th[it + 1]} was propagated successful.
+            """)
 
         Ts = Tsp1
 

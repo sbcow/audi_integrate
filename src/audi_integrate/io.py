@@ -1,7 +1,7 @@
 import json
 import numpy as np
 from pathlib import Path
-from pyaudi import gdual_double as gdual, taylor_model
+from pyaudi import gdual_double as gdual, taylor_model, save, load
 
 
 def write_config_to_json(
@@ -15,9 +15,11 @@ def write_config_to_json(
     t_initial,
     t_final,
     time_history_val,
-    n_it,
     success,
     elapsed_time,
+    t_order=None,
+    n_it=None,
+    log=0,
 ):
     def to_jsonable(value):
         if isinstance(value, np.ndarray):
@@ -39,10 +41,16 @@ def write_config_to_json(
         "t_initial": t_initial,
         "t_final": t_final,
         "time_history": to_jsonable(time_history_val),
-        "n_picard_it": n_it,
         "elapsed_time": elapsed_time,
         "success" : success,
     }
+    if n_it is not None:
+        data["n_picard_it"] =  n_it
+    if t_order is not None:
+        data["t_order"] = t_order
+
+    if log in (1, 2):
+        print(json.dumps(data, indent=2))
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     with open(output_dir + output_file, "w", encoding="utf-8") as f:
@@ -59,16 +67,10 @@ def save(obj, filepath):
     if Path(filepath).exists():
         raise RuntimeError(f"The file '{filepath}' already exists")
 
-    pyaudi.save(obj, filepath)
+    save(obj, filepath)
 
-def load_gdual(filepath):
+def load(filepath):
     if Path(filepath).exists():
         raise RuntimeError(f"The file '{filepath}' already exists")
 
-    return gdual.load_gdual(filepath)
-
-def load_taylor_model(filepath):
-    if Path(filepath).exists():
-        raise RuntimeError(f"The file '{filepath}' already exists")
-
-    return taylor_model.load_taylor_model(filepath)
+    return load(filepath)
