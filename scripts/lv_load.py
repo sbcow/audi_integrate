@@ -8,6 +8,7 @@ Run with:  python lv_load.py
 
 import numpy as np
 import pandas as pd
+from pathlib import Path
 
 from plot_utils import (
     META,
@@ -20,7 +21,9 @@ from plot_utils import (
     unique_labels,
 )
 
-IGNORE_PARAMS = {"time_history"}  # duplicates step_size here, so it is left out of the summaries and plots
+IGNORE_PARAMS = {
+    "time_history"
+}  # duplicates step_size here, so it is left out of the summaries and plots
 
 
 ##################
@@ -30,7 +33,9 @@ IGNORE_PARAMS = {"time_history"}  # duplicates step_size here, so it is left out
 
 def summarise(df):
     """Prints counts, load errors and success rates per parameter value. Returns the varying parameters."""
-    params = [c for c in df.columns if c not in (META | IGNORE_PARAMS) and df[c].astype(str).nunique() > 1]
+    params = [
+        c for c in df.columns if c not in (META | IGNORE_PARAMS) and df[c].astype(str).nunique() > 1
+    ]
     has_time = df.elapsed_s.notna().any()
 
     print(f"{df.success.sum()} of {len(df)} tasks produced Taylor models")
@@ -48,7 +53,11 @@ def summarise(df):
         print(f"\n{df.groupby(p, dropna=False).agg(**agg)}")
 
     print("\nTightest successful bounds:")
-    print(df[df.success].nsmallest(5, "width")[["task", *params, "width", "elapsed_s"]].to_string(index=False))
+    print(
+        df[df.success]
+        .nsmallest(5, "width")[["task", *params, "width", "elapsed_s"]]
+        .to_string(index=False)
+    )
     return params
 
 
@@ -119,8 +128,14 @@ def _panels(n):
     import matplotlib.pyplot as plt
 
     nrows, ncols = grid_shape(n)
-    fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 4.5 * nrows),
-                             sharey=True, constrained_layout=True, squeeze=False)
+    fig, axes = plt.subplots(
+        nrows,
+        ncols,
+        figsize=(5 * ncols, 4.5 * nrows),
+        sharey=True,
+        constrained_layout=True,
+        squeeze=False,
+    )
     for ax in axes.flat[n:]:
         fig.delaxes(ax)
     return fig, axes
@@ -166,7 +181,7 @@ def plot_widths(df, params):
     width = pd.to_numeric(df.width, errors="coerce").to_numpy(float)
     positive = width[ok & (width > 0)]
     floor = positive.min() / 10 if positive.size else 1e-12  # zero widths are drawn just above this
-    fail_y = floor / 10                                      # failed tasks are drawn here
+    fail_y = floor / 10  # failed tasks are drawn here
     best = best_index(ok, width)
     rng = np.random.default_rng(0)
 
@@ -181,7 +196,9 @@ def plot_widths(df, params):
         ax.scatter(xj[good], np.maximum(width[good], floor), s=22, color="C0", zorder=3)
         ax.scatter(xj[bad], np.full(bad.sum(), fail_y), marker="x", s=30, color="C3", zorder=3)
         if best is not None and present[best]:
-            ax.scatter([xj[best]], [max(width[best], floor)], marker="*", s=220, color="k", zorder=4)
+            ax.scatter(
+                [xj[best]], [max(width[best], floor)], marker="*", s=220, color="k", zorder=4
+            )
 
         ax.set_yscale("log")
         _hgrid(ax)
@@ -211,7 +228,9 @@ def plot_times(df, params):
         return
     t = pd.to_numeric(df.elapsed_s, errors="coerce").to_numpy(float)
     if np.isnan(t).all():
-        print("No run times recorded (no sacct and no elapsed_time in config.json); skipping the timing plot")
+        print(
+            "No run times recorded (no sacct and no elapsed_time in config.json); skipping the timing plot"
+        )
         return
 
     floor = np.nanmin(t) / 3  # tasks with no recorded time are drawn here
@@ -247,7 +266,9 @@ def plot_times(df, params):
         Line2D([], [], marker="*", ls="", color="k", ms=12, label="tightest success"),
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=3, frameon=False)
-    fig.suptitle("Run time against each parameter (tasks with no recorded time are drawn at the bottom)")
+    fig.suptitle(
+        "Run time against each parameter (tasks with no recorded time are drawn at the bottom)"
+    )
     _check_ticks(fig)
 
 
@@ -261,8 +282,9 @@ def plot_enclosures(tasks, task_names, th_indices=None):
     from audi_integrate import plot_n_to_2_solution_enclosure
     from pyaudi import load
 
-    fig, axes = plt.subplots(1, len(task_names), figsize=(8 * len(task_names), 8),
-                             constrained_layout=True, squeeze=False)
+    fig, axes = plt.subplots(
+        1, len(task_names), figsize=(8 * len(task_names), 8), constrained_layout=True, squeeze=False
+    )
     for ax, name in zip(axes[0], task_names):
         history = load(tasks[name]["tm_file"])
         steps = list(range(len(history)))
@@ -271,7 +293,9 @@ def plot_enclosures(tasks, task_names, th_indices=None):
         colours = colormaps["Blues"](np.linspace(0.35, 1.0, len(steps)))
         for colour, k in zip(colours, steps):
             tm_x1, tm_x2 = history[k]
-            plot_n_to_2_solution_enclosure(tm_x1, tm_x2, ax=ax, color=colour, plot_remainder_bound=True)
+            plot_n_to_2_solution_enclosure(
+                tm_x1, tm_x2, ax=ax, color=colour, plot_remainder_bound=True
+            )
         ax.set(title=name, xlabel="x1", ylabel="x2")
 
 
@@ -283,7 +307,7 @@ def plot_enclosures(tasks, task_names, th_indices=None):
 if __name__ == "__main__":
     import matplotlib.pyplot as plt
 
-    OUTPUT_DIR = default_output_dir()
+    OUTPUT_DIR = default_output_dir() / "job_15421"
     JOB_ID = job_id_of(OUTPUT_DIR)
 
     tasks = load_widths(OUTPUT_DIR)

@@ -29,7 +29,7 @@ META = {"task", "success", "has_config", "state", "elapsed_s", "width", "error"}
 def default_output_dir():
     from audi_integrate import PROJECT_ROOT  # imported here: audi_integrate pulls in pyaudi and matplotlib
 
-    return Path(PROJECT_ROOT) / "hpc/modus_output/job_14900"
+    return Path(PROJECT_ROOT) / "hpc/modus_output"
 
 
 def job_id_of(output_dir):

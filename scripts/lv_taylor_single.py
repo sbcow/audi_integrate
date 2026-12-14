@@ -14,7 +14,7 @@ def main():
     """
     To run the 26th row of a parameter file: 
     ```
-    python lv_picard_single.py $(sed -n '26p' ../hpc/params.txt) --log 2
+    python lv_taylor_single.py $(sed -n '26p' ../hpc/params.txt) --log 2
     ```
     """
 
