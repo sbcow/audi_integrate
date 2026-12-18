@@ -336,9 +336,13 @@ def check_is_subset(set1: list, set2: list):
 
 
 def get_nth_deriv(o, variables, derivatives, *objs):
-    if isinstance(variables, str):
-        var = [var]
     return np.array([derivatives[o, v](*objs) for v in variables])
+
+
+def _var_names(derivatives):
+    """Variable names in the order the system was defined (x_vec), the same order the
+    lambdified derivatives take their arguments in."""
+    return [v for (o, v) in derivatives if o == 0]
 
 
 def propagate_validated_step(
@@ -392,13 +396,9 @@ def propagate_validated_step(
     xs = xs0
 
     # Loop over orders, adding Taylor terms
-    variables = set().union(*(xs0_it.tpol.symbol_set for xs0_it in xs0))
+    names = _var_names(derivatives)
     for o in range(1, t_order + 1):
-        # 'sorted' here generally should work if 'x1', 'x2', or 'x', 'y'
-        xs = (
-            xs
-            + 1 / math.factorial(o) * get_nth_deriv(o, sorted(variables), derivatives, *xs0) * ss**o
-        )
+        xs = xs + 1 / math.factorial(o) * get_nth_deriv(o, names, derivatives, *xs0) * ss**o
 
     if log == 2:
         txt = "high order" if ho else "low order"
@@ -421,7 +421,7 @@ Starting enclosure inflation (with {txt} Picard iteration).
             for xs0_it in xs0
         ]
     )  # If x10, x20 are intervals, rather than Taylor models, than they are themselves the range of that variable
-    B_0_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(1, sorted(variables), derivatives, *xs_bounds)
+    B_0_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(1, names, derivatives, *xs_bounds)
     if log == 2:
         print(f"""Initial enclosure guess:
         {get_interval_full(B_0_xs)}
@@ -430,7 +430,8 @@ Starting enclosure inflation (with {txt} Picard iteration).
     # Inflate slightly
     if log == 2:
         print("Slightly inflate bound.\n")
-    inflated_bound = lambda eps_var: int_d((1 - eps) * eps_var.lower, (1 + eps) * eps_var.upper)
+    # Move each bound outward by eps of its magnitude (works for negative bounds too)
+    inflated_bound = lambda iv: int_d(iv.lower - eps * abs(iv.lower), iv.upper + eps * abs(iv.upper))
     B_0_xs = np.array([inflated_bound(B_0_xs_it) for B_0_xs_it in B_0_xs])
 
     # Set iterator for enclosure bounds
@@ -442,18 +443,17 @@ Starting enclosure inflation (with {txt} Picard iteration).
 
         # Get B_j+1
         if ho:
-            B_jp1_xs = xs_bounds
-            for i in range(1, t_order):
-                B_jp1_xs += int_d(0, ss) ** i * get_nth_deriv(
-                    i, sorted(variables), derivatives, *xs_bounds
+            # sum_{i=1..k} [0,h]^i/i! x^(i)(X0) + [0,h]^(k+1)/(k+1)! x^(k+1)(B_j)
+            B_jp1_xs = xs_bounds.copy()  # copy: += below must not change xs_bounds
+            for i in range(1, t_order + 1):
+                B_jp1_xs += (1 / math.factorial(i)) * int_d(0, ss) ** i * get_nth_deriv(
+                    i, names, derivatives, *xs_bounds
                 )
-            B_jp1_xs += int_d(0, ss) ** (t_order + 1) * get_nth_deriv(
-                t_order + 1, sorted(variables), derivatives, *B_j_xs
-            )
+            B_jp1_xs += (1 / math.factorial(t_order + 1)) * int_d(0, ss) ** (
+                t_order + 1
+            ) * get_nth_deriv(t_order + 1, names, derivatives, *B_j_xs)
         else:
-            B_jp1_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(
-                1, sorted(variables), derivatives, *B_j_xs
-            )
+            B_jp1_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(1, names, derivatives, *B_j_xs)
 
         # Inclusion check
         if all([B_jp1_xs[it].is_subset(B_j_xs[it]) for it in range(len(B_j_xs))]):
@@ -483,7 +483,7 @@ is in
     remainder_time_component_xs = (
         1
         / math.factorial(t_order + 1)
-        * get_nth_deriv(t_order + 1, sorted(variables), derivatives, *B_xs)
+        * get_nth_deriv(t_order + 1, names, derivatives, *B_xs)
         * ss ** (t_order + 1)
     )
 
@@ -768,7 +768,7 @@ def propagate_tm_validated_vss(
     Ts = np.array(
         [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
     )
-    variables = set().union(*(xs0_it.tpol.symbol_set for xs0_it in Ts))
+    names = [var.name for var in x_vec]
 
     if log == 2:
         print(f""" The initial Taylor models:
@@ -776,11 +776,12 @@ def propagate_tm_validated_vss(
                 """)
     k = t_order + 1
     min_shrink = 0.9  # a rejection always shrinks by at least this (not in the paper)
+    max_shrink, max_grow = 0.2, 5.0  # limit each step-size change, so dt cannot swing between dt_min and large steps
 
     # Initial tolerance and step size
     E0 = tot_tol(np.array(ic), eps_abs, eps_rel)
     Ej = E0  # tolerance for the step about to be tried
-    nth = get_nth_deriv(k + 1, sorted(variables), lambdified_derivatives, *ic) / math.factorial(
+    nth = get_nth_deriv(k + 1, names, lambdified_derivatives, *ic) / math.factorial(
         k
     )  # needs derivatives to order k+1
     dt = enforce_ss(initial_step_size(nth, E0, k), dt_min, tf - t0)
@@ -810,7 +811,7 @@ def propagate_tm_validated_vss(
         B = [int_d(min(a.lower, b.lower), max(a.upper, b.upper)) for a, b in zip(B_start, B_end)]
 
         # Local excess of the trial, per component: dt^k * w(f^[k](B))
-        B_df = get_nth_deriv(k, sorted(variables), lambdified_derivatives, *B)
+        B_df = get_nth_deriv(k, names, lambdified_derivatives, *B)
         w_df = np.array([iv.upper - iv.lower for iv in B_df]) / math.factorial(
             k
         )  # if y^(k) is returned
@@ -822,7 +823,9 @@ def propagate_tm_validated_vss(
                 raise RuntimeError(
                     f"Tolerance not reachable at t = {t_j}: dt is at dt_min = {dt_min}."
                 )
-            new_dt = min(propose_step_size(Ej, dt, err, k, accepted=False), min_shrink * dt)
+            new_dt = np.clip(
+                propose_step_size(Ej, dt, err, k, accepted=False), max_shrink * dt, min_shrink * dt
+            )
             if log in (1, 2):
                 print(
                     f"""Step {it} from {t_j} to {t_jp1} (dt = {dt}) rejected. Retrying with dt = {new_dt}.
@@ -862,7 +865,8 @@ def propagate_tm_validated_vss(
         # Next step: tolerance from the size of this step's enclosure, step size from Eq. (4.12)
         mag = np.array([max(abs(iv.lower), abs(iv.upper)) for iv in B])
         Ej = tot_tol(mag, eps_abs, eps_rel)
-        dt = enforce_ss(propose_step_size(Ej, dt, err, k, accepted=True), dt_min, tf - t_j)
+        new_dt = np.clip(propose_step_size(Ej, dt, err, k, accepted=True), max_shrink * dt, max_grow * dt)
+        dt = enforce_ss(new_dt, dt_min, tf - t_j)
 
     # Convert list of arrays to list of lists
     tm_d = [row.tolist() for row in tm_d]

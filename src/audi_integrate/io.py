@@ -1,7 +1,6 @@
 import json
 import numpy as np
 from pathlib import Path
-from pyaudi import gdual_double as gdual, taylor_model, save, load
 
 
 def write_config_to_json(
@@ -55,22 +54,3 @@ def write_config_to_json(
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     with open(output_dir + output_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
-
-def save(obj, filepath):
-    """
-    Only works for gdual and taylor_model. This is a wrapper for the save files in audi.
-    """
-
-    if not isinstance(obj, gdual) and not isinstance(obj, taylor_model):
-        raise RuntimeError(f"{obj} is not of type gdual or taylor_model")
-
-    if Path(filepath).exists():
-        raise RuntimeError(f"The file '{filepath}' already exists")
-
-    save(obj, filepath)
-
-def load(filepath):
-    if Path(filepath).exists():
-        raise RuntimeError(f"The file '{filepath}' already exists")
-
-    return load(filepath)

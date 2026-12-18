@@ -165,12 +165,14 @@ def rk78_t(f, t0, y0, th):
         41/840,
     ])
 
-    y = np.empty((len(t), np.size(y0)), dtype=type(y0[0]))
+    # float at least, so integer initial conditions are not truncated; object stays object
+    dtype = np.result_type(np.asarray(y0), float)
+    y = np.empty((len(t), np.size(y0)), dtype=dtype)
     y[0] = y0
 
     for n, h in enumerate(dt):
 
-        k = np.empty((13, np.size(y0)), dtype=type(y0[0]))
+        k = np.empty((13, np.size(y0)), dtype=dtype)
 
         # Stage 1.
         k[0] = f(t[n], y[n])
@@ -187,7 +189,7 @@ def rk78_t(f, t0, y0, th):
 
 def rk4_t(f, t0, y0, th):
     """
-    Runge-Kutta-Fehlberg 4(5) integrator with fixed step sizes.
+    Classic 4th-order Runge-Kutta integrator with fixed step sizes.
 
     Args:
         f: Function to integrate (dy/dt = f(t, y)).
@@ -208,9 +210,9 @@ def rk4_t(f, t0, y0, th):
         xi1 = y[n]
         f1 = f(t[n], xi1)
         xi2 = y[n] + (h / 2.0) * f1
-        f2 = f(t[n + 1], xi2)
+        f2 = f(t[n] + h / 2.0, xi2)
         xi3 = y[n] + (h / 2.0) * f2
-        f3 = f(t[n + 1], xi3)
+        f3 = f(t[n] + h / 2.0, xi3)
         xi4 = y[n] + h * f3
         f4 = f(t[n + 1], xi4)
         y[n + 1] = y[n] + (h / 6.0) * (f1 + 2 * f2 + 2 * f3 + f4)

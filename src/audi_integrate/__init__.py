@@ -20,7 +20,7 @@ from .plotting_functions import (
     plot_2d_interval,
 )
 from .numerical_integrators import rk78_t, rk4_t, euler
-from .io import write_config_to_json, save, load
+from .io import write_config_to_json
 
 # Define project root
 from pathlib import Path
@@ -47,8 +47,6 @@ __all__ = [
     "euler",
     "check_is_subset",
     "write_config_to_json",
-    "save",
-    "load",
     "PROJECT_ROOT",
     "_enclosure_of_difference",
     "get_interval_full",

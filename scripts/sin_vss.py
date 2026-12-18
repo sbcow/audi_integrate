@@ -100,8 +100,7 @@ def main():
     if success:
         Path(output_dir).mkdir(parents=True, exist_ok=True)
         output_file = Path(f"picard_tm_o{order}_to{t_order}_ss{step_size}_ds{domain_size}.json")
-        for it, tm in enumerate(tm_d):
-            save(tm, str(Path(output_dir) / output_file))
+        save(tm_d, str(Path(output_dir) / output_file))
 
 
 if __name__ == "__main__":
