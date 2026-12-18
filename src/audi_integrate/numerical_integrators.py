@@ -131,23 +131,6 @@ def rk78_t(f, t0, y0, th):
     A[12, 9] = 12/41
     A[12, 11] = 1
 
-    # 7th-order solution.
-    b7 = np.array([
-        41/840,
-        0,
-        0,
-        0,
-        0,
-        34/105,
-        9/35,
-        9/35,
-        9/280,
-        9/280,
-        41/840,
-        0,
-        0,
-    ])
-
     # 8th-order solution.
     b8 = np.array([
         0,
@@ -205,7 +188,6 @@ def rk4_t(f, t0, y0, th):
     y = np.array([[type(y0[0])] * np.size(y0)] * (len(t)))
     y[0] = y0
     for n in range(len(t) - 1):
-        # start_time = time.time()
         h = timesteps[n]
         xi1 = y[n]
         f1 = f(t[n], xi1)

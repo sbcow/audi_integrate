@@ -1,5 +1,4 @@
 import sympy as sp
-import numpy as np
 
 def generate_time_derivatives_recursive(f, variables, t, max_order):
     """
@@ -13,8 +12,6 @@ def generate_time_derivatives_recursive(f, variables, t, max_order):
     assert len(f) == len(variables)
 
     # Initialize derivatives dictionary
-    # derivatives = np.empty((len(variables), max_order+1), dtype=object)
-    # lambdified_derivatives = np.empty((len(variables), max_order+1), dtype=object)
     derivatives = {}
     lambdified_derivatives = {}
 
@@ -55,15 +52,3 @@ def generate_time_derivatives_recursive(f, variables, t, max_order):
             )
 
     return derivatives, lambdified_derivatives
-
-
-def get_lambdified_expr(f, variables: tuple):
-    """
-    Takes a system of equations symbolically and retrieves the lambdified expression.
-    """
-
-    if not isinstance(f, list):
-        f = [f]
-    return sp.lambdify(
-        variables, f, modules="numpy"  # Inputs: x(t), y(t)  # Use NumPy for numerical evaluation
-    )

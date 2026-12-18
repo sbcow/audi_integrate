@@ -1,12 +1,11 @@
 # Generic imports
-import numpy as np
 import argparse
 import sympy as sp
 from pathlib import Path
 import time
 
 # Specific imports
-from pyaudi import gdual_double as gdual, taylor_model, int_d, save
+from pyaudi import save
 import audi_integrate as audi_int
 
 
@@ -51,10 +50,6 @@ def main():
     dx1dt = sp.sin(x1)
 
     f = [dx1dt]
-    eom_volterra_eq = [sp.lambdify((t, x1), eq, modules="numpy") for eq in f]
-    eom_volterra = lambda t, y: np.array(
-        [eom_volterra_eq[0](t, y[0]), eom_volterra_eq[1](t, y[0])]
-    )
 
     # Set initial conditions and times
     ic = [0]

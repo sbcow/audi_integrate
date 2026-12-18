@@ -1,24 +1,20 @@
 import numpy as np
-from audi_integrate import *
-import matplotlib.pyplot as plt
+import pytest
 
-test_sin = lambda t, y: np.cos(t)
+from audi_integrate import euler, rk4_t, rk78_t
+
+TH = np.linspace(0, 2 * np.pi, 30)
 
 
-th = np.linspace(0, 2 * np.pi, 30)
-y0 = np.array([0.0])
+@pytest.mark.parametrize("solver, tol", [(euler, 0.3), (rk4_t, 1e-5), (rk78_t, 1e-12)])
+def test_accuracy_non_autonomous(solver, tol):
+    """y' = cos(t), y(0) = 0, exact y = sin(t). Uses t, so wrong stage times are caught."""
+    y = solver(lambda t, y: np.cos(t), 0.0, np.array([0.0]), TH)
+    assert np.max(np.abs(y[:, 0].astype(float) - np.sin(TH))) < tol
 
-y1 = euler(test_sin, 0.0, y0, th)
-y2 = rk4_t(test_sin, 0.0, y0, th)
-y3 = rk78_t(test_sin, 0.0, y0, th)
 
-y_exact = np.sin(th).reshape(-1, 1)
-
-fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-ax.plot(th, y_exact - y_exact, label='exact', c='k')
-ax.plot(th, y_exact - y1, label='euler', c='b')
-ax.plot(th, y_exact - y2, label='rk4_t', c='g')
-ax.plot(th, y_exact - y3, label='rk78_t', c='y')
-ax.legend()
-ax.set_yscale('log')
-plt.show()
+@pytest.mark.parametrize("solver", [euler, rk4_t, rk78_t])
+def test_integer_initial_conditions_not_truncated(solver):
+    th = np.linspace(0, 1, 101)
+    y = solver(lambda t, y: -0.5 * y, 0.0, np.array([1, 3]), th)
+    assert np.allclose(y[-1].astype(float), np.exp(-0.5) * np.array([1, 3]), rtol=1e-2)

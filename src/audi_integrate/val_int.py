@@ -3,21 +3,8 @@ from pyaudi import gdual_double as gdual
 from pyaudi import taylor_model, int_d
 import math
 import numpy as np
-import copy
 
 from .sympy_utils import generate_time_derivatives_recursive
-
-
-def integrate(f: list, var):
-    """
-    Function to integrate a system of equations with Taylor models
-    """
-    if not all([isinstance(it, taylor_model) for it in f]):
-        raise RuntimeError
-    for eq in f:
-        eq.integrate(var)
-
-    return f
 
 
 def picard(f, pcd_func: np.ndarray, int_var: gdual | taylor_model, n_it: int, x0=None):
@@ -63,10 +50,19 @@ def get_interval_full(arr_int):
     return "\n".join(f"[{interval.lower}, {interval.upper}]" for interval in arr_int)
 
 
-#
-# def print_interval_pretty(arr_int):
-#     print(*arr_int, sep="\n")
-#
+def _initial_tms(x_vec, ic, order, ds, rem_bound):
+    """One Taylor model per variable, expanded at its initial condition over a box of width ds."""
+    return np.array(
+        [
+            taylor_model(
+                gdual(x0, var.name, order),
+                rem_bound,
+                {var.name: x0},
+                {var.name: int_d(x0 - ds / 2, x0 + ds / 2)},
+            )
+            for var, x0 in zip(x_vec, ic)
+        ]
+    )
 
 
 def propagate_validated_step_picard(f, tms, t_var, t0, tp1, n_it=5, n_refine=10, log=0):
@@ -189,15 +185,7 @@ def propagate_tm_validated_picard(
     tm_d_list : array_like
         An mxn array with the Taylor models with m time steps and n variables
     """
-    # Create Taylor model objects using order
-    exp_points = [{var.name: ic[it]} for (it, var) in enumerate(x_vec)]
-    domains = [
-        {var.name: int_d(ic[it] - ds / 2, ic[it] + ds / 2)} for (it, var) in enumerate(x_vec)
-    ]
-    gds = [gdual(exp_points[it][var.name], var.name, order) for (it, var) in enumerate(x_vec)]
-    Ts = np.array(
-        [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
-    )
+    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
     if log == 2:
         print(f"""The initial Taylor models: 
 {Ts}
@@ -218,123 +206,6 @@ def propagate_tm_validated_picard(
     return tm_d
 
 
-def propagate_taylor(xs0, variables, t_i, t_ip1, derivatives, t_order):
-    """
-    This function only does Taylor propagation without remainder, for validation purposes, with Taylor model objects.
-    """
-
-    ss = t_ip1 - t_i  # Get step size
-
-    xs = xs0
-    for o in range(1, t_order + 1):
-        xs += 1 / math.factorial(o) * get_nth_deriv(o, sorted(variables), derivatives, *xs0) * ss**o
-
-    return xs
-
-
-def check_is_subset(set1: list, set2: list):
-    """
-    This function checks if an orthogonal sequence of intervals is a subseteq of another orthogonal
-    sequence of intervals
-
-    @params
-    set1 : list[int_d]
-    set2 : list[int_d]
-
-    @returns
-    bool
-    """
-    assert len(set1) == len(set2)
-
-    return all([int1.is_subset(int2) for (int1, int2) in zip(set1, set2)])
-
-
-# def propagate_tm_validated_step(
-#     T_x10, T_x20, t_i, t_ip1, derivatives, eps=0.01, n_it=5, t_order=None
-# ):
-#     """
-#     Function that propagates a 2-dimensional system of ODEs from an initial time step to the next
-#     time step.
-#     """
-#     # If time order not specified, then make equal to order of Taylor model
-#     if t_order is None:
-#         t_order = T_x10.order
-#
-#     # Get nth derivative
-#     nth_deriv = lambda o, var, T_x1, T_x2: derivatives[o, var](T_x1, T_x2)
-#
-#     # Define step size
-#     ss = t_ip1 - t_i  # Get step size
-#     T_x1 = T_x10
-#     T_x2 = T_x20
-#
-#     # Loop over orders, adding Taylor terms
-#     for o in range(1, t_order + 1):
-#         T_x1 += 1 / math.factorial(o) * nth_deriv(o, 0, T_x10, T_x20) * ss**o
-#         T_x2 += 1 / math.factorial(o) * nth_deriv(o, 1, T_x10, T_x20) * ss**o
-#
-#     ### Process of inflating remainder guess B_j+1 = B(X_k) + [0, h] * f(B_j) and B_j+1 \subseteq B_j ###
-#
-#     # Define initial guess for inclusion bound B(x(t))
-#     T_x10_bounds = T_x10.get_bounds() + T_x10.rem_bound
-#     T_x20_bounds = T_x20.get_bounds() + T_x20.rem_bound
-#     B_0_x1 = T_x10_bounds + int_d(0, ss) * nth_deriv(1, 0, T_x10_bounds, T_x20_bounds)
-#     B_0_x2 = T_x20_bounds + int_d(0, ss) * nth_deriv(1, 1, T_x10_bounds, T_x20_bounds)
-#
-#     # Inflate slightly
-#     inflated_bound = lambda eps_var: int_d((1 - eps) * eps_var.lower, (1 + eps) * eps_var.upper)
-#
-#     B_0_x1 = inflated_bound(B_0_x1)
-#     B_0_x2 = inflated_bound(B_0_x2)
-#
-#     B_j_x1 = B_0_x1
-#     B_j_x2 = B_0_x2
-#
-#     for it in range(n_it):
-#         # Get B_j+1
-#         # TODO Check if changing this to include remainder bound fixes problem (I don't think so,
-#         # but it was a bug)
-#         B_jp1_x1 = T_x10_bounds + int_d(0, ss) * nth_deriv(1, 0, B_j_x1, B_j_x2)
-#         B_jp1_x2 = T_x20_bounds + int_d(0, ss) * nth_deriv(1, 1, B_j_x1, B_j_x2)
-#
-#         # Inclusion check
-#         check1 = B_jp1_x1.is_subset(B_j_x1)
-#         check2 = B_jp1_x2.is_subset(B_j_x2)
-#         if check1 and check2:
-#             B_x1 = B_j_x1
-#             B_x2 = B_j_x2
-#             break
-#
-#         if it == n_it - 1:
-#             raise RuntimeError(
-#                 f"No inclusion could be found after {n_it} iterations. Try a smaller time step, or a higher order (or more iterations)"
-#             )
-#
-#         B_j_x1 = B_jp1_x1
-#         B_j_x2 = B_jp1_x2
-#
-#     # Get k+1th term for remainder bound
-#     remainder_time_component_x1 = (
-#         1
-#         / math.factorial(t_order + 1)
-#         * nth_deriv(t_order + 1, 0, B_x1, B_x2)
-#         * ss ** (t_order + 1)
-#     )
-#     remainder_time_component_x2 = (
-#         1
-#         / math.factorial(t_order + 1)
-#         * nth_deriv(t_order + 1, 1, B_x1, B_x2)
-#         * ss ** (t_order + 1)
-#     )
-#
-#     # Add k+1th time rem bound to existing bound
-#     T_x1.rem_bound += remainder_time_component_x1
-#     T_x2.rem_bound += remainder_time_component_x2
-#
-#     return T_x1, T_x2
-#
-
-
 def get_nth_deriv(o, variables, derivatives, *objs):
     return np.array([derivatives[o, v](*objs) for v in variables])
 
@@ -346,7 +217,8 @@ def _var_names(derivatives):
 
 
 def propagate_validated_step(
-    xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_it=5, t_order=None, log=0
+    xs0, t_i, t_ip1, derivatives, ho=True, eps=0.01, n_it=5, t_order=None, log=0,
+    return_enclosure=False,
 ):
     """
     Function that propagates a 2-dimensional system of ODEs from an initial time step to the next
@@ -370,6 +242,8 @@ def propagate_validated_step(
         The number of Picard iterations to find a valid enclosure
     t_order : int
         The order of temporal Taylor expansion of the solution
+    return_enclosure : bool
+        Also return B_xs, the validated enclosure of the solution over [t_i, t_ip1]
     """
 
     # Define step size
@@ -494,6 +368,8 @@ is in
     else:
         xs += remainder_time_component_xs  # We just add the remainder bound uncertainty to the interval
 
+    if return_enclosure:
+        return xs, B_xs
     return xs
 
 
@@ -553,15 +429,7 @@ def propagate_tm_validated(
     {derivatives}
         """)
 
-    # Create Taylor model objects using order
-    exp_points = [{var.name: ic[it]} for (it, var) in enumerate(x_vec)]
-    domains = [
-        {var.name: int_d(ic[it] - ds / 2, ic[it] + ds / 2)} for (it, var) in enumerate(x_vec)
-    ]
-    gds = [gdual(exp_points[it][var.name], var.name, order) for (it, var) in enumerate(x_vec)]
-    Ts = np.array(
-        [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
-    )
+    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
 
     if log == 2:
         print(f""" The initial Taylor models:
@@ -570,18 +438,15 @@ def propagate_tm_validated(
     # Now we loop over time and perform the Taylor integration
     tm_d = np.empty((len(th), len(x_vec)), dtype=object)
     tm_d[0, :] = Ts
+    scale_run = state_magnitude(Ts)
     for it in range(0, len(th) - 1):
         Tsp1 = propagate_validated_step(
             Ts, th[it], th[it + 1], lambdified_derivatives, t_order=t_order, ho=ho, log=log
         )
-        # Check if the remainder bound is one order of magnitude larger than the initial conditions
-        # (assuming it's all non-dimensional/reasonable
-        if any(
-            [np.abs(tm.rem_bound.lower) > 10 * np.min(np.abs(ic)) for ic, tm in zip(ic, Tsp1)]
-            + [np.abs(tm.rem_bound.upper) > 10 * np.min(np.abs(ic)) for ic, tm in zip(ic, Tsp1)]
-        ):
+        scale_run = np.maximum(scale_run, state_magnitude(Tsp1))
+        if remainder_meaningless(Tsp1, scale_run, abs_floor=0.0)[0]:
             raise RuntimeError(
-                f"The remainder bound is so large that the propagation has become meaningless."
+                f"The remainder bound at t = {th[it + 1]} is so large that the propagation has become meaningless."
             )
 
         tm_d[it + 1, :] = Tsp1
@@ -632,9 +497,7 @@ def enforce_ss(dt, dt_min, dt_max):
     -------
     float
     """
-    dt = dt_min if dt < dt_min else dt
-    dt = dt_max if dt > dt_max else dt
-    return dt
+    return min(max(dt, dt_min), dt_max)
 
 
 def initial_step_size(nth_deriv, E0, k):
@@ -671,10 +534,6 @@ def propose_step_size(E, h, err, k, accepted):
 
 def last_n_at_most(lst, n, value):
     return len(lst) >= n and all(x <= value * (1 + 1e-9) for x in lst[-n:])
-
-
-def last_n_all_equal(lst, n, value):
-    return len(lst) >= n and all(x == value for x in lst[-n:])
 
 
 def state_magnitude(tms):
@@ -716,13 +575,12 @@ def propagate_tm_validated_vss(
     log=0,
 ):
     """
-    This function propagates Taylor models over a time history using validated Taylor integration.
-    Ts is Taylor models. Tsp1 is Taylor models '+1' for next iteration
-
+    Propagates Taylor models from t0 to tf with validated Taylor integration and a variable step
+    size (Nedialkov, Jackson, Pryce 2001).
 
     Parameters
     ----------
-    f : list of lambda expressions
+    f : list of sympy expressions
         The system of equations
     x_vec : list of sp.Function's (functions of t)
         The list of variables used in the equations
@@ -734,10 +592,14 @@ def propagate_tm_validated_vss(
         The time order
     order : int
         The order of the Taylor models
-    th : array_like 1D
-        The time history to be propagated
-    ds : int_d
+    ds : float
         The domain size of the Taylor models
+    t0, tf : float
+        Start and end time
+    dt_min : float
+        Smallest allowed step size
+    eps_abs, eps_rel : float
+        Absolute and relative tolerance per step
     ho : bool
         Determines whether or not to use higher order enclosure method
     rem_bound : int_d
@@ -745,29 +607,23 @@ def propagate_tm_validated_vss(
 
     Returns
     -------
-    tm_d_list : array_like
-        An mxn array with the Taylor models with m time steps and n variables
+    tm_d : list of lists
+        Taylor models per accepted step (m steps x n variables), starting at t0
+    th : list of floats
+        The times of the accepted steps
     """
 
     # Generate nth order derivatives symbolically
     derivatives, lambdified_derivatives = generate_time_derivatives_recursive(
         f, x_vec, t, t_order + 2
-    )  # order+1 so we can take the Lagrange remainder
+    )  # t_order + 2: the step-size control needs one order above the Lagrange remainder
 
     if log == 2:
         print(f"""All derivatives:
     {derivatives}
         """)
 
-    # Create Taylor model objects using order
-    exp_points = [{var.name: ic[it]} for (it, var) in enumerate(x_vec)]
-    domains = [
-        {var.name: int_d(ic[it] - ds / 2, ic[it] + ds / 2)} for (it, var) in enumerate(x_vec)
-    ]
-    gds = [gdual(exp_points[it][var.name], var.name, order) for (it, var) in enumerate(x_vec)]
-    Ts = np.array(
-        [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
-    )
+    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
     names = [var.name for var in x_vec]
 
     if log == 2:
@@ -801,14 +657,19 @@ def propagate_tm_validated_vss(
         t_jp1 = tf if tf - t_j - dt < dt_min else t_j + dt
         dt = t_jp1 - t_j
 
-        Tsp1 = propagate_validated_step(
-            Ts, t_j, t_jp1, lambdified_derivatives, t_order=t_order, ho=ho, log=log
-        )
-
-        # Enclosure over the step: hull of start and end bounds (heuristic; only drives step size)
-        B_start = [d.get_bounds() + d.rem_bound for d in Ts]
-        B_end = [d.get_bounds() + d.rem_bound for d in Tsp1]
-        B = [int_d(min(a.lower, b.lower), max(a.upper, b.upper)) for a, b in zip(B_start, B_end)]
+        try:
+            Tsp1, B = propagate_validated_step(
+                Ts, t_j, t_jp1, lambdified_derivatives, t_order=t_order, ho=ho, log=log,
+                return_enclosure=True,
+            )  # B: validated enclosure of the solution over the whole step
+        except RuntimeError:
+            # No enclosure for this step: treat it as a rejection and halve the step
+            if dt <= dt_min:
+                raise RuntimeError(f"No enclosure found at t = {t_j} even with dt = dt_min = {dt_min}.")
+            if log in (1, 2):
+                print(f"Step {it} from {t_j} to {t_jp1} (dt = {dt}): no enclosure found. Retrying with dt = {dt / 2}.")
+            dt = enforce_ss(dt / 2, dt_min, tf - t_j)
+            continue
 
         # Local excess of the trial, per component: dt^k * w(f^[k](B))
         B_df = get_nth_deriv(k, names, lambdified_derivatives, *B)
@@ -834,8 +695,7 @@ def propagate_tm_validated_vss(
             dt = enforce_ss(new_dt, dt_min, tf - t_j)
             continue
 
-        # Accepted: sanity check on the remainder (only for accepted steps)
-        # In the accepted branch, replacing the old check
+        # Accepted: sanity check on the remainder
         scale_run = np.maximum(scale_run, state_magnitude(Tsp1))
         bad, rem, limit = remainder_meaningless(Tsp1, scale_run, abs_floor)
         if bad:
@@ -857,8 +717,6 @@ def propagate_tm_validated_vss(
         t_j = t_jp1
         it += 1
 
-        if t_j >= tf:
-            break
         if last_n_at_most(ssh, 100, dt_min):
             raise RuntimeError("The step size has been at the minimum for 100 steps")
 
