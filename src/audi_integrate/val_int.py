@@ -402,11 +402,10 @@ def propagate_validated_step(
 
     if log == 2:
         txt = "high order" if ho else "low order"
-        print(f"""
-        The time-expansion:
-        {xs}
+        print(f"""The time-expansion:
+{xs}
 
-        Starting enclosure inflation (with {txt} Picard iteration).
+Starting enclosure inflation (with {txt} Picard iteration).
         """)
 
     ### Process of inflating remainder guess B_j+1 = B(X_k) + [0, h] * f(B_j) and B_j+1 \subseteq B_j ###
@@ -424,8 +423,7 @@ def propagate_validated_step(
     )  # If x10, x20 are intervals, rather than Taylor models, than they are themselves the range of that variable
     B_0_xs = xs_bounds + int_d(0, ss) * get_nth_deriv(1, sorted(variables), derivatives, *xs_bounds)
     if log == 2:
-        print(f"""
-        Initial enclosure guess:
+        print(f"""Initial enclosure guess:
         {get_interval_full(B_0_xs)}
         """)
 
@@ -679,6 +677,27 @@ def last_n_all_equal(lst, n, value):
     return len(lst) >= n and all(x == value for x in lst[-n:])
 
 
+def state_magnitude(tms):
+    """Per-component max |.| of the polynomial part over the Taylor model's domain."""
+    out = []
+    for tm in tms:
+        b = tm.get_bounds()  # int_d: range of the polynomial
+        out.append(max(abs(b.lower), abs(b.upper)))
+    return np.array(out)
+
+
+def remainder_meaningless(tms, scale_run, abs_floor, rel_limit=10.0):
+    """
+    True if any component's remainder exceeds rel_limit * (scale_run + abs_floor).
+
+    scale_run : running per-component max of the state magnitude so far
+    abs_floor : smallest remainder that can matter (see usage)
+    """
+    rem = np.array([max(abs(tm.rem_bound.lower), abs(tm.rem_bound.upper)) for tm in tms])
+    limit = rel_limit * (scale_run + abs_floor)
+    return bool(np.any(rem > limit)), rem, limit
+
+
 def propagate_tm_validated_vss(
     f,
     x_vec: list,
@@ -756,13 +775,13 @@ def propagate_tm_validated_vss(
                 {Ts}
                 """)
     k = t_order + 1
-    max_shrink = 0.9  # a rejection always shrinks by at least this (not in the paper)
+    min_shrink = 0.9  # a rejection always shrinks by at least this (not in the paper)
 
     # Initial tolerance and step size
     E0 = tot_tol(np.array(ic), eps_abs, eps_rel)
     Ej = E0  # tolerance for the step about to be tried
-    nth = get_nth_deriv(
-        k + 1, sorted(variables), lambdified_derivatives, *ic
+    nth = get_nth_deriv(k + 1, sorted(variables), lambdified_derivatives, *ic) / math.factorial(
+        k
     )  # needs derivatives to order k+1
     dt = enforce_ss(initial_step_size(nth, E0, k), dt_min, tf - t0)
 
@@ -771,6 +790,10 @@ def propagate_tm_validated_vss(
     th = [t0]
     ssh = []
     it = 0
+
+    # Before the loop
+    abs_floor = eps_abs * (tf - t0)      # total absolute tolerance budget over the whole run
+    scale_run = state_magnitude(Ts)
 
     while t_j < tf:
         # Trial step; absorb a sliver at the end instead of taking a tiny last step
@@ -788,7 +811,9 @@ def propagate_tm_validated_vss(
 
         # Local excess of the trial, per component: dt^k * w(f^[k](B))
         B_df = get_nth_deriv(k, sorted(variables), lambdified_derivatives, *B)
-        w_df = np.array([iv.upper - iv.lower for iv in B_df])  # / factorial(k) if y^(k) is returned
+        w_df = np.array([iv.upper - iv.lower for iv in B_df]) / math.factorial(
+            k
+        )  # if y^(k) is returned
         err = dt**k * w_df
 
         # Rejected: same state, smaller step, Eq. (4.11) with the tolerance of this step
@@ -797,7 +822,7 @@ def propagate_tm_validated_vss(
                 raise RuntimeError(
                     f"Tolerance not reachable at t = {t_j}: dt is at dt_min = {dt_min}."
                 )
-            new_dt = min(propose_step_size(Ej, dt, err, k, accepted=False), max_shrink * dt)
+            new_dt = min(propose_step_size(Ej, dt, err, k, accepted=False), min_shrink * dt)
             if log in (1, 2):
                 print(
                     f"""Step {it} from {t_j} to {t_jp1} (dt = {dt}) rejected. Retrying with dt = {new_dt}.
@@ -807,17 +832,23 @@ def propagate_tm_validated_vss(
             continue
 
         # Accepted: sanity check on the remainder (only for accepted steps)
-        scale = np.max(np.abs(ic))
-        if any(max(abs(tm.rem_bound.lower), abs(tm.rem_bound.upper)) > 10 * scale for tm in Tsp1):
+        # In the accepted branch, replacing the old check
+        scale_run = np.maximum(scale_run, state_magnitude(Tsp1))
+        bad, rem, limit = remainder_meaningless(Tsp1, scale_run, abs_floor)
+        if bad:
+            i = int(np.argmax(rem / limit))
             raise RuntimeError(
-                "The remainder bound is so large that the propagation has become meaningless."
+                f"Remainder of component {i} is {rem[i]:.3g} at t = {t_jp1:.6g}, above {limit[i]:.3g} "
+                f"(10x the state scale {scale_run[i]:.3g} plus floor {abs_floor:.3g}). "
+                "The enclosure no longer carries information."
             )
 
         tm_d.append(Tsp1)
         th.append(t_jp1)
         ssh.append(dt)
         if log in (1, 2):
-            print(f"""Step {it} from {t_j} to {t_jp1} (dt = {dt}) was propagated successfully.
+            print(f"""Step {it} from {t_j} to {t_jp1} (dt = {dt}) was propagated successfully with
+            an error of {err} (<= dt * Ej: {dt * Ej}).
             """)
         Ts = Tsp1
         t_j = t_jp1
@@ -833,178 +864,6 @@ def propagate_tm_validated_vss(
         Ej = tot_tol(mag, eps_abs, eps_rel)
         dt = enforce_ss(propose_step_size(Ej, dt, err, k, accepted=True), dt_min, tf - t_j)
 
+    # Convert list of arrays to list of lists
+    tm_d = [row.tolist() for row in tm_d]
     return tm_d, th
-
-
-def propagate_tm_validated_adaptive(
-    f,
-    x_vec: list,
-    t,
-    ic: list,
-    t_order: int,
-    order: int,
-    th,
-    ds,
-    ho=True,
-    rem_bound=int_d(0.0, 0.0),
-    log=0,
-    tol=1e-10,
-    h0=None,
-    h_min=None,
-    safety=0.9,
-    fac_min=0.2,
-    fac_max=2.0,
-):
-    """
-    Propagates Taylor models over a time history using validated Taylor integration
-    with automatic step-size control.
-
-    th lists the times at which Taylor models are returned, as in propagate_tm_validated.
-    Between consecutive entries of th, as many internal steps are taken as needed.
-    A trial step is accepted when the magnitude of its remainder bound is at most tol.
-
-    Parameters
-    ----------
-    f : list of lambda expressions
-        The system of equations
-    x_vec : list of sp.Function's (functions of t)
-        The list of variables used in the equations
-    t : sp.Symbol
-        Time variable
-    ic : list of floats
-        The initial conditions for the IVP
-    t_order : int
-        The time order
-    order : int
-        The order of the Taylor models
-    th : array_like 1D
-        Output times at which Taylor models are returned
-    ds : float
-        The domain size of the Taylor models
-    ho : bool
-        Determines whether or not to use higher order enclosure method
-    rem_bound : int_d
-        The remainder bound of the Taylor models
-    tol : float
-        Absolute bound on the magnitude of the remainder of each accepted step
-    h0 : float
-        First trial step. Default: the first output interval
-    h_min : float
-        Smallest step allowed. Default: 1e-12 * max(1, |th[-1]|)
-    safety, fac_min, fac_max : float
-        After a trial, h is multiplied by clip(safety * (tol/err)**(1/(t_order+1)),
-        fac_min, fac_max). An accepted step is never reduced.
-
-    Returns
-    -------
-    tm_d : array_like
-        An (len(th) x n) array with the Taylor models at the output times
-    steps : list of (t, h, err, accepted)
-        One entry per trial step, for inspection
-    """
-    if h_min is None:
-        h_min = 1e-12 * max(1.0, abs(th[-1]))
-
-    # Generate nth order derivatives symbolically
-    derivatives, lambdified_derivatives = generate_time_derivatives_recursive(
-        f, x_vec, t, t_order + 1
-    )  # order+1 so we can take the Lagrange remainder
-
-    if log == 2:
-        print(f"""All derivatives:
-    {derivatives}
-        """)
-
-    # Create Taylor model objects using order
-    exp_points = [{var.name: ic[it]} for (it, var) in enumerate(x_vec)]
-    domains = [
-        {var.name: int_d(ic[it] - ds / 2, ic[it] + ds / 2)} for (it, var) in enumerate(x_vec)
-    ]
-    gds = [gdual(exp_points[it][var.name], var.name, order) for (it, var) in enumerate(x_vec)]
-    Ts = np.array(
-        [taylor_model(gds[it], rem_bound, exp_points[it], domains[it]) for it in range(len(x_vec))]
-    )
-
-    if log == 2:
-        print(f""" The initial Taylor models:
-                {Ts}
-                """)
-
-    # Loop over output times; take adaptive internal steps between them
-    tm_d = np.empty((len(th), len(x_vec)), dtype=object)
-    tm_d[0, :] = Ts
-    steps = []
-    h = h0 if h0 is not None else th[1] - th[0]
-    p = 1.0 / (t_order + 1)  # remainder scales like h**(t_order+1)
-
-    for it in range(0, len(th) - 1):
-        t_cur = th[it]
-        t_end = th[it + 1]
-        prev_err = None  # remainder of the last rejected trial in this interval
-
-        while t_cur < t_end:
-            # Clip the trial step to the output time and avoid a sliver at the end
-            remaining = t_end - t_cur
-            h = min(h, remaining)
-            if remaining - h < h_min:
-                h = remaining
-            t_next = t_end if h == remaining else t_cur + h
-
-            Tsp1 = propagate_validated_step(
-                Ts, t_cur, t_next, lambdified_derivatives, t_order=t_order, ho=ho, log=log
-            )
-            err = max(max(np.abs(tm.rem_bound.lower), np.abs(tm.rem_bound.upper)) for tm in Tsp1)
-            factor = safety * (tol / err) ** p if err > 0 else fac_max
-            steps.append((t_cur, h, float(err), err <= tol))
-
-            if err <= tol:
-                # Same sanity check as propagate_tm_validated, applied to accepted steps
-                if any(
-                    [
-                        np.abs(tm.rem_bound.lower) > 10 * np.min(np.abs(ic))
-                        for ic, tm in zip(ic, Tsp1)
-                    ]
-                    + [
-                        np.abs(tm.rem_bound.upper) > 10 * np.min(np.abs(ic))
-                        for ic, tm in zip(ic, Tsp1)
-                    ]
-                ):
-                    raise RuntimeError(
-                        f"The remainder bound is so large that the propagation has become meaningless."
-                    )
-
-                if log in (1, 2):
-                    print(f""" Step accepted at t = {t_cur:.6g}, h = {h:.3g}, err = {err:.3g}
-            """)
-                Ts = Tsp1
-                t_cur = t_next
-                prev_err = None
-                h = h * min(fac_max, max(1.0, factor))
-            else:
-                if h <= h_min:
-                    raise RuntimeError(
-                        f"Step size reached h_min = {h_min:.3g} at t = {t_cur:.6g} "
-                        f"with remainder {err:.3g} > tol = {tol:.3g}."
-                    )
-                # A rejection that barely shrinks the remainder means it has an h-independent
-                # part (rounding or initial-set width), so further shrinking will not help.
-                if prev_err is not None and err > 0.9 * prev_err:
-                    raise RuntimeError(
-                        f"The remainder barely decreases with the step size at t = {t_cur:.6g} "
-                        f"({prev_err:.3g} -> {err:.3g}). It has an h-independent part, "
-                        f"so tol = {tol:.3g} cannot be reached."
-                    )
-                prev_err = err
-                if log in (1, 2):
-                    print(f""" Step rejected at t = {t_cur:.6g}, h = {h:.3g}, err = {err:.3g}
-            """)
-                h = max(h_min, h * max(fac_min, factor))
-
-        tm_d[it + 1, :] = Ts
-        if log in (1, 2):
-            print(
-                f""" Output interval {it} from {th[it]} to {th[it + 1]} was propagated successfully.
-            """
-            )
-
-    return tm_d, steps
