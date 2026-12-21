@@ -1,12 +1,9 @@
 [project]
 name = "audi_integrate"
 version = "0.1.0"
-# dependencies = [
-# "pyaudi",
-# "sympy",
-# "numpy",
-# "matplotlib"
-# ]
+# No dependencies on purpose: the environment is managed with conda (see README.md). A source-built
+# pyaudi has no pip metadata, so listing it would make pip install the outdated PyPI pyaudi over it.
+# Install this package with: pip install -e . --no-deps
 
 [tool.setuptools.packages.find]
 where = ["src"]

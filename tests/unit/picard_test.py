@@ -72,6 +72,27 @@ def test_propagation_encloses_exact_rotation_over_many_steps(rot):
         assert_pointwise_encloses(tm_d[j], ["x1", "x2"], ic, 0.1, lambda p: rot["exact"](p, th[j]))
 
 
+@pytest.mark.parametrize("x0", [0.0, 0.5])
+def test_propagation_encloses_exact_sin_over_many_steps(x0):
+    """x' = sin(x), exact x = 2 atan(tan(x0/2) e^t): sin of a Taylor model that carries a remainder."""
+    t, (x,) = symbols("x")
+    th = list(np.linspace(0.0, 0.2, 5))
+    tm_d = propagate_tm_validated_picard(lambda time, y: np.array([y[0].sin()]), [x], t, [x0], 5, th, 0.05)
+    for j in range(1, len(th)):
+        assert_pointwise_encloses(
+            tm_d[j], ["x"], [x0], 0.05, lambda p: [2 * np.arctan(np.tan(p[0] / 2) * np.exp(th[j]))]
+        )
+
+
+def test_propagation_encloses_exact_exp_over_many_steps():
+    """x' = exp(-x), exact x = log(exp(x0) + t): exp and negation of Taylor models with a remainder."""
+    t, (x,) = symbols("x")
+    th = list(np.linspace(0.0, 0.2, 5))
+    tm_d = propagate_tm_validated_picard(lambda time, y: np.array([(-y[0]).exp()]), [x], t, [0.3], 5, th, 0.05)
+    for j in range(1, len(th)):
+        assert_pointwise_encloses(tm_d[j], ["x"], [0.3], 0.05, lambda p: [np.log(np.exp(p[0]) + th[j])])
+
+
 def test_propagation_lotka_volterra_monte_carlo(lv):
     th = list(np.linspace(0.0, 0.05, 6))
     tm_d = propagate_tm_validated_picard(lv["rhs"], lv["x_vec"], lv["t"], IC, 4, th, DOMAIN_SIZE, n_it=20)
