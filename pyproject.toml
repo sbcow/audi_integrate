@@ -10,3 +10,16 @@ version = "0.1.0"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# `pytest`            -> unit tests only (tests/unit, about a minute)
+# `pytest -m perf`    -> long accuracy, scale and timing runs (tests/perf, tens of minutes)
+# `pytest -m ""`      -> everything
+testpaths = ["tests"]
+pythonpath = ["src", "scripts", "tests"]
+addopts = "-m 'not perf' --import-mode=importlib"
+markers = ["perf: long-running accuracy, scale and timing tests; run with -m perf"]
+filterwarnings = [
+    # pytest colours tracebacks with pygments, which calls os.path.commonprefix (deprecated in Python 3.15)
+    "ignore:os.path.commonprefix:DeprecationWarning:pygments",
+]
