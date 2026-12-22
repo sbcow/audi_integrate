@@ -673,3 +673,69 @@ def plot_2d_interval(intd_x1, intd_x2, ax=None, resolution=100, **kwargs):
 
     return ax
 
+
+
+# --- Automatic domain splitting -------------------------------------------------------------------
+
+# Sequential blues, light to dark, for the number of splits (steps 250..700 of the reference ramp;
+# the lightest still has 2:1 contrast on white). More splits than steps reuse the darkest.
+SPLIT_COLOURS = ["#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e"]
+
+
+def split_colour(splits):
+    """Colour for a subdomain that was split this many times."""
+    return SPLIT_COLOURS[min(splits, len(SPLIT_COLOURS) - 1)]
+
+
+def add_split_legend(ax, splits, **legend_kwargs):
+    """Legend with one patch per number of splits that occurs."""
+    handles = [Patch(facecolor=split_colour(n), label=f"{n} split{'s' * (n != 1)}") for n in sorted(set(splits))]
+    return ax.legend(handles=handles, **legend_kwargs)
+
+
+def plot_ads_partition(subdomains, x="x1", y="x2", ax=None, legend=True):
+    """
+    The initial-condition box of every final subdomain, shaded by how often it was split.
+
+    Parameters
+    ----------
+    subdomains : list of Subdomain
+        Output of propagate_tm_validated_ads (all of them; only the final ones are drawn)
+    x, y : str
+        The two initial-condition variables on the axes
+    """
+    if ax is None:
+        ax = plt.figure().add_subplot()
+    final = [s for s in subdomains if not s.was_split]
+    for s in final:
+        dx, dy = s.domain[x], s.domain[y]
+        ax.add_patch(Rectangle(
+            (dx.lower, dy.lower), dx.upper - dx.lower, dy.upper - dy.lower,
+            facecolor=split_colour(s.splits), edgecolor="white", linewidth=1,
+        ))
+    ax.set_xlim(min(s.domain[x].lower for s in final), max(s.domain[x].upper for s in final))
+    ax.set_ylim(min(s.domain[y].lower for s in final), max(s.domain[y].upper for s in final))
+    ax.set_xlabel(f"{x}(t0)")
+    ax.set_ylabel(f"{y}(t0)")
+    if legend:
+        add_split_legend(ax, [s.splits for s in final], loc="upper right", fontsize="small")
+    return ax
+
+
+def plot_ads_enclosures(subdomains, ax=None, resolution=30, plot_remainder_bound=True, legend=True):
+    """
+    The final-time enclosure of every final subdomain (polynomial range and remainder bound) for a
+    system of two state components, shaded by how often the subdomain was split.
+    """
+    if ax is None:
+        ax = plt.figure().add_subplot()
+    final = [s for s in subdomains if not s.was_split]
+    for s in final:
+        tm1, tm2 = (taylor_model(tm) for tm in s.tms[-1])  # copies: the plot extends symbol sets
+        plot_n_to_2_solution_enclosure(
+            tm1, tm2, ax=ax, color=split_colour(s.splits), resolution=resolution,
+            plot_remainder_bound=plot_remainder_bound,
+        )
+    if legend:
+        add_split_legend(ax, [s.splits for s in final], loc="best", fontsize="small")
+    return ax

@@ -385,6 +385,8 @@ def propagate_tm_validated(
     ho=True,
     rem_bound=int_d(0.0, 0.0),
     log=0,
+    tms0=None,
+    stop=None,
 ):
     """
     This function propagates Taylor models over a time history using validated Taylor integration.
@@ -413,6 +415,11 @@ def propagate_tm_validated(
         Determines whether or not to use higher order enclosure method
     rem_bound : int_d
         The remainder bound of the Taylor models
+    tms0 : list of taylor_model, optional
+        Start from these Taylor models at the first time instead of the box given by ic and ds
+    stop : callable, optional
+        stop(tms) is called after every accepted step before the end; if it returns True, the
+        propagation ends there and only the steps so far are returned (used by domain splitting)
 
     Returns
     -------
@@ -429,7 +436,7 @@ def propagate_tm_validated(
     {derivatives}
         """)
 
-    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
+    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound) if tms0 is None else np.array(tms0)
 
     if log == 2:
         print(f""" The initial Taylor models:
@@ -455,6 +462,8 @@ def propagate_tm_validated(
             """)
 
         Ts = Tsp1
+        if stop is not None and it + 2 < len(th) and stop(Ts):
+            return tm_d[: it + 2]
 
     return tm_d
 
@@ -573,6 +582,8 @@ def propagate_tm_validated_vss(
     ho=True,
     rem_bound=int_d(0.0, 0.0),
     log=0,
+    tms0=None,
+    stop=None,
 ):
     """
     Propagates Taylor models from t0 to tf with validated Taylor integration and a variable step
@@ -604,6 +615,11 @@ def propagate_tm_validated_vss(
         Determines whether or not to use higher order enclosure method
     rem_bound : int_d
         The remainder bound of the Taylor models
+    tms0 : list of taylor_model, optional
+        Start from these Taylor models at the first time instead of the box given by ic and ds
+    stop : callable, optional
+        stop(tms) is called after every accepted step before the end; if it returns True, the
+        propagation ends there and only the steps so far are returned (used by domain splitting)
 
     Returns
     -------
@@ -623,7 +639,11 @@ def propagate_tm_validated_vss(
     {derivatives}
         """)
 
-    Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
+    if tms0 is None:
+        Ts = _initial_tms(x_vec, ic, order, ds, rem_bound)
+    else:
+        Ts = np.array(tms0)
+        ic = [tm.tpol.constant_cf for tm in Ts]  # centre of the given box: sets the first step size
     names = [var.name for var in x_vec]
 
     if log == 2:
@@ -673,7 +693,8 @@ def propagate_tm_validated_vss(
 
         # Local excess of the trial, per component: dt^k * w(f^[k](B))
         B_df = get_nth_deriv(k, names, lambdified_derivatives, *B)
-        w_df = np.array([iv.upper - iv.lower for iv in B_df]) / math.factorial(
+        # a derivative that is identically zero (e.g. t' = 1) comes back as the number 0, width 0
+        w_df = np.array([iv.upper - iv.lower if isinstance(iv, int_d) else 0.0 for iv in B_df]) / math.factorial(
             k
         )  # if y^(k) is returned
         err = dt**k * w_df
@@ -719,6 +740,8 @@ def propagate_tm_validated_vss(
 
         if last_n_at_most(ssh, 100, dt_min):
             raise RuntimeError("The step size has been at the minimum for 100 steps")
+        if stop is not None and t_j < tf and stop(Ts):
+            break
 
         # Next step: tolerance from the size of this step's enclosure, step size from Eq. (4.12)
         mag = np.array([max(abs(iv.lower), abs(iv.upper)) for iv in B])

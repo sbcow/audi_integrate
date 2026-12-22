@@ -18,7 +18,9 @@ from audi_integrate.val_int import (
     state_magnitude,
     tot_tol,
 )
-from helpers import symbols
+import sympy as sp
+
+from helpers import symbols, tm_value_bounds
 
 
 def tm_1d(name="x", x0=0.0, ds=1.0, order=2, rem=(0.0, 0.0)):
@@ -129,3 +131,15 @@ def test_remainder_meaningless():
     bad, rem, limit = remainder_meaningless(tms, np.array([1.0, 1.0]), abs_floor=0.0)
     assert bad and np.allclose(rem, [0.5, 30.0]) and np.allclose(limit, [10.0, 10.0])
     assert not remainder_meaningless(tms, np.array([1.0, 3.0]), abs_floor=0.0)[0]
+
+
+def test_variable_step_with_a_derivative_that_is_identically_zero():
+    """t as a state (t' = 1) has t'' = 0, which sympy returns as the number 0: the step-size control
+    must still work (it used to fail reading the width of that number)."""
+    from audi_integrate import propagate_tm_validated_vss
+
+    t, (x, s) = symbols("x", "s")
+    tm_d, th = propagate_tm_validated_vss([sp.cos(s), sp.Integer(1)], [x, s], t, [0.0, 0.0], 4, 3, 0.01, t0=0.0, tf=0.5)
+    assert th[-1] == 0.5
+    lo, hi = tm_value_bounds(tm_d[-1][0], {"x": 0.0, "s": 0.0})
+    assert lo <= np.sin(0.5) <= hi

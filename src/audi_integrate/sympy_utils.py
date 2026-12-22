@@ -1,13 +1,22 @@
+from functools import lru_cache
+
 import sympy as sp
 
 def generate_time_derivatives_recursive(f, variables, t, max_order):
     """
     Generate symbolically all time derivatives up to arbitrary order recursively. This does NOT do automatic differentiation, or create an abstract syntax tree.
+
+    Results are cached, since domain splitting asks for the same derivatives once per subdomain:
+    callers must not modify the returned dictionaries.
     """
     # Ensure f is a list of SymPy expressions
     if isinstance(f, sp.Expr):
         f = [f]
+    return _derivatives(tuple(f), tuple(variables), t, max_order)
 
+
+@lru_cache(maxsize=32)
+def _derivatives(f, variables, t, max_order):
     # Number of equations must match the number of variables
     assert len(f) == len(variables)
 

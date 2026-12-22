@@ -4,6 +4,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from matplotlib.collections import LineCollection
+from matplotlib.colors import to_rgb
+from matplotlib.patches import Polygon, Rectangle
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from pyaudi import int_d
 
@@ -229,3 +231,46 @@ def test_plot_2d_interval_other_resolution():
 @pytest.mark.xfail(strict=True, reason="known bug: ax=None is accepted but not handled")
 def test_plot_2d_interval_without_axes():
     plot_2d_interval(int_d(0, 1), int_d(2, 4))
+
+
+# --- automatic domain splitting -------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def split_run():
+    """x1' = -x1^2, x2' = x1 x2 on a wide box: splits after the first step."""
+    from audi_integrate import propagate_tm_validated_ads
+
+    t, (x1, x2) = symbols("x1", "x2")
+    return propagate_tm_validated_ads(
+        [-x1**2, x1 * x2], [x1, x2], t, [1.0, 1.0], 4, 3, 0.5, 1e-5, max_splits=2, th=[0.0, 0.1, 0.2]
+    )
+
+
+def test_plot_ads_partition_draws_one_rectangle_per_final_subdomain(split_run):
+    from audi_integrate import final_subdomains, plot_ads_partition
+    from audi_integrate.plotting_functions import split_colour
+
+    final = final_subdomains(split_run)
+    ax = plot_ads_partition(split_run)
+    rects = [p for p in ax.patches if isinstance(p, Rectangle)]
+    assert len(rects) == len(final) > 1
+    assert sum(r.get_width() * r.get_height() for r in rects) == pytest.approx(0.25)
+    assert {r.get_facecolor()[:3] for r in rects} == {to_rgb(split_colour(s.splits)) for s in final}
+    assert ax.get_xlim() == (0.75, 1.25) and ax.get_legend() is not None
+
+
+def test_plot_ads_enclosures_draws_every_final_subdomain_and_leaves_inputs_alone(split_run):
+    from audi_integrate import final_subdomains, plot_ads_enclosures
+
+    final = final_subdomains(split_run)
+    before = [sorted(tm.domain) for s in final for tm in s.tms[-1]]
+    ax = plot_ads_enclosures(split_run, resolution=5)
+    assert len([p for p in ax.patches if isinstance(p, Polygon)]) == len(final)  # one filled enclosure each
+    assert [sorted(tm.domain) for s in final for tm in s.tms[-1]] == before
+
+
+def test_split_colour_saturates():
+    from audi_integrate.plotting_functions import SPLIT_COLOURS, split_colour
+
+    assert split_colour(0) == SPLIT_COLOURS[0] and split_colour(99) == SPLIT_COLOURS[-1]

@@ -12,6 +12,7 @@ Three methods are available:
 | `propagate_tm_validated` | Taylor series in time, a priori enclosure by Picard-Lindelöf iteration (low- or high-order, `ho=`) | fixed time grid |
 | `propagate_tm_validated_vss` | the same, with step-size control after Nedialkov, Jackson and Pryce (2001) | variable |
 | `propagate_tm_validated_picard` | Picard-operator iteration with enclosure inflation and refinement (Berz, Makino) | fixed time grid |
+| `propagate_tm_validated_ads` | either Taylor method, splitting the initial box when the Taylor models stop converging (Wittig et al. 2015) | fixed or variable |
 
 `rk78_t`, `rk4_t` and `euler` are plain (non-validated) fixed-step integrators for comparison.
 
@@ -84,6 +85,16 @@ Current limits:
 - forward in time only,
 - one domain size `ds` for all variables.
 
+## Automatic domain splitting
+
+`propagate_tm_validated_ads` estimates, after every step, the size of the Taylor-model terms just
+above the model's order (an exponential fit to the sizes of the orders it has). When that estimate
+exceeds `eps_split`, it halves the initial box along the variable that contributes most, re-expands
+both halves exactly, and continues each one separately. This limits the remainder that order
+truncation adds as the flow distorts the box. It does not limit the time-truncation or
+carried-remainder growth. See [docs/ads.md](docs/ads.md) for the method, the choices where the paper
+is silent, and how to pick the tolerance.
+
 ## Scripts
 
 `scripts/` holds the Lotka-Volterra experiments and their analysis:
@@ -92,6 +103,8 @@ Current limits:
 |---|---|
 | `lv_single.py` | one run, for HPC parameter sweeps: `--method taylor\|picard`, no `--stepsize` means variable step |
 | `lv_load.py`, `lv_3d.py`, `plot_utils.py` | read a sweep's output folders (and Slurm statistics) and plot widths and run times |
+| `lv_plot_single.py` | plot one `lv_single.py` run: enclosures, remainder width and step size |
+| `lv_ads.py` | Lotka-Volterra with and without automatic domain splitting, checked against exact solutions |
 | `lv_taylor.py`, `lv_picard.py`, `sin_vss.py` | interactive examples |
 
 ```bash
@@ -122,6 +135,8 @@ src/audi_integrate/
     numerical_integrators.py rk78_t, rk4_t, euler
     plotting_functions.py    enclosure plots and Monte Carlo samplers
     io.py                    run configuration as JSON
+    ads.py                   automatic domain splitting
+docs/ads.md                  automatic domain splitting: method, choices, usage
 scripts/                     experiments and analysis (see above)
 tests/unit/, tests/perf/     test suites (see above)
 ```

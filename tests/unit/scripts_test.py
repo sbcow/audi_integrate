@@ -235,3 +235,21 @@ def test_lv_plot_single_rejects_failed_or_mismatched_runs(tmp_path, lv_run):
     (tmp_path / "picard_tm_x.json").write_text((out / "picard_tm_o3_ss0.05_ds0.05.json").read_text())
     with pytest.raises(SystemExit, match="3 steps but config.json has 2 times"):
         lv_plot_single.load_run(tmp_path)
+
+
+# --- lv_ads: splitting showcase -------------------------------------------------------------------
+
+
+def test_lv_ads_compares_runs_and_checks_exact_solutions(tmp_path):
+    import lv_ads
+
+    out = tmp_path / "ads.png"
+    rows, fig = lv_ads.main([
+        "--order", "3", "--torder", "4", "--stepsize", "0.05", "--tf", "0.1", "--domainsize", "0.05",
+        "--eps", "1e-12", "--max-splits", "1", "--samples", "40", "--output", str(out),
+    ])
+    (plain_label, plain_n, *_, plain_inside), (split_label, split_n, *_, split_inside) = rows
+    assert (plain_label, plain_n) == ("no splitting", 1) and (split_label, split_n) == ("with splitting", 2)
+    assert plain_inside == split_inside == 40  # every exact solution inside its subdomain's enclosure
+    assert out.stat().st_size > 0
+    assert "2 subdomains" in fig.axes[0].get_title(loc="left")
