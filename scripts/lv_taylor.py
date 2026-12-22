@@ -36,7 +36,7 @@ t_initial = 0.0
 # t_final = 5.488138468035 # 1 revolution
 t_final = 5.48
 step_size = 0.05
-n_steps = int(t_final // step_size)
+n_steps = round((t_final - t_initial) / step_size)
 
 ##################################
 ## For propagating nominal traj ##
@@ -45,13 +45,7 @@ n_steps = int(t_final // step_size)
 # The initial conditions
 y_num_viz = solve_ivp(eom_volterra, (t_initial, t_final), ic, method="RK45", rtol=1e-13, atol=1e-13)
 
-# To create a quasi-fixed time step time history that retrieves solve_ivp time steps as close to a np.linspace(t0, tf, n_steps)
-# as possible
-timestep_indices = [0]
-timestep_indices.extend(
-    [np.argwhere(y_num_viz.t >= i)[0][0] for i in np.linspace(t_initial, t_final, n_steps)]
-)
-time_history_val = [y_num_viz.t[i] for i in timestep_indices]
+time_history_val = list(np.linspace(t_initial, t_final, n_steps + 1))
 
 # What time orders and Taylor model to analyze
 t_order_range = [6]

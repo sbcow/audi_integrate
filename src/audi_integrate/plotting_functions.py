@@ -438,8 +438,11 @@ def plot_n_to_2_solution_enclosure(
         ax.scatter(cp1, cp2, color=color)
 
     if add_patch:
-        x1 = np.concatenate(coords_list1)
-        x2 = np.concatenate(coords_list2)
+        # Edges come as (x1 varies at x2 low, at x2 high, x2 varies at x1 low, at x1 high), each
+        # running low to high; walk them as one closed loop so the polygon does not cross itself
+        order = [(0, 1), (3, 1), (1, -1), (2, -1)] if len(coords_list1) == 4 else [(i, 1) for i in range(len(coords_list1))]
+        x1 = np.concatenate([coords_list1[i][::s] for i, s in order])
+        x2 = np.concatenate([coords_list2[i][::s] for i, s in order])
         ax.fill(x1, x2, color=color, alpha=0.2)
 
     return ax

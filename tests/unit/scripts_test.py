@@ -184,3 +184,54 @@ def test_lv_single_argument_checks(args, message):
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     r = subprocess.run([sys.executable, str(SCRIPTS / "lv_single.py"), *args], capture_output=True, text=True, env=env)
     assert r.returncode == 2 and message in r.stderr
+
+
+# --- lv_plot_single: plots of one run -------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def lv_run(tmp_path_factory, lv):
+    """A short fixed-step Taylor run saved the way lv_single.py saves it."""
+    from pyaudi import save
+
+    from audi_integrate import propagate_tm_validated, write_config_to_json
+
+    out = tmp_path_factory.mktemp("run")
+    th = [0.0, 0.05, 0.1]
+    tms = propagate_tm_validated(lv["f"], lv["x_vec"], lv["t"], [1, 3], 4, 3, th, 0.05)
+    write_config_to_json(f"{out}/", "config.json", lv["f"], 0.05, 3, 0.05, [1, 3], 0.0, 0.1, th, True, 1.5, t_order=4)
+    save(tms, str(out / "picard_tm_o3_ss0.05_ds0.05.json"))
+    return out, tms, th
+
+
+def test_lv_plot_single_draws_run(lv_run):
+    import lv_plot_single
+
+    out, tms, th = lv_run
+    fig = lv_plot_single.main([str(out)])
+    assert (out / "lv_single.png").stat().st_size > 0
+    ax_orbit, ax_final, ax_rem, ax_step = fig.axes
+    assert "Taylor, order 3, time order 4, step 0.05" in fig._suptitle.get_text()
+
+    x1_line = ax_rem.get_lines()[0]  # remainder widths of x1, steps 1 and 2
+    assert list(x1_line.get_xdata()) == th[1:]
+    assert list(x1_line.get_ydata()) == [tms[j][0].rem_bound.upper - tms[j][0].rem_bound.lower for j in (1, 2)]
+    steps = ax_step.patches[0].get_data()
+    assert list(steps.edges) == th and np.allclose(steps.values, [0.05, 0.05])
+    assert len(ax_final.collections) >= 2  # exact endpoints and remainder outline
+    assert ax_orbit.get_lines()  # nominal trajectory
+
+
+def test_lv_plot_single_rejects_failed_or_mismatched_runs(tmp_path, lv_run):
+    import lv_plot_single
+
+    (tmp_path / "config.json").write_text(json.dumps({"success": False}))
+    with pytest.raises(SystemExit, match="propagation failed"):
+        lv_plot_single.load_run(tmp_path)
+
+    out, _, _ = lv_run
+    config = json.loads((out / "config.json").read_text())
+    (tmp_path / "config.json").write_text(json.dumps({**config, "time_history": [0.0, 0.1]}))
+    (tmp_path / "picard_tm_x.json").write_text((out / "picard_tm_o3_ss0.05_ds0.05.json").read_text())
+    with pytest.raises(SystemExit, match="3 steps but config.json has 2 times"):
+        lv_plot_single.load_run(tmp_path)

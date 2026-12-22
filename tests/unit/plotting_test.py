@@ -112,6 +112,16 @@ def test_plot_n_to_2_draws_edges_patch_and_remainder():
     assert len(ax.patches) == 4 * 2 + 1  # remainder boxes at both ends of every edge, plus the fill
 
 
+def test_plot_n_to_2_patch_is_the_box_not_a_crossed_polygon():
+    """The fill walks the four edges as one loop: for an identity map its area is the box area."""
+    tm1, tm2 = box_tms(["x", "y"], [1.0, 2.0], ds=0.1)
+    ax = plt.figure().add_subplot()
+    plot_n_to_2_solution_enclosure(tm1, tm2, ax=ax, resolution=10, plot_remainder_bound=False)
+    x, y = ax.patches[-1].get_xy().T
+    area = 0.5 * abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1)))
+    assert area == pytest.approx(0.1 * 0.1)
+
+
 def test_plot_n_to_2_skips_zero_remainder():
     tm1, tm2 = mixed_pair()
     ax = plt.figure().add_subplot()

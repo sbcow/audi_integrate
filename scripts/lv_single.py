@@ -65,7 +65,10 @@ def main():
     ic = [1, 3]
     t_initial = 0.0
     t_final = 5.49  # 1 revolution
-    th = [] if vss else np.arange(t_initial, t_final, step_size)
+    # Fixed grid ends exactly at t_final (last step may be shorter), so runs with different step
+    # sizes are compared at the same time
+    n_steps = 0 if vss else int(np.ceil((t_final - t_initial) / step_size - 1e-9))
+    th = [] if vss else np.minimum(t_initial + step_size * np.arange(n_steps + 1), t_final)
 
     # Run propagation
     try:
